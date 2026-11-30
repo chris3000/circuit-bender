@@ -46,6 +46,7 @@ export const LIVE_PARAMETERS: Record<string, readonly string[]> = {
   spdt: ['throw'],
   'audio-input': ['level', 'wave', 'frequency', 'volts'],
   piezo: ['tap'],
+  keyboard: ['note', 'gate', 'octave'],
 };
 
 /** One end of a bend: a pin of a part. */

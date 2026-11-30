@@ -65,7 +65,7 @@ export const ShelfTile = memo(function ShelfTile({ item, onUsed, compact = false
     if (e.dataTransfer.dropEffect !== 'none') onUsed(item.key);
   }, [item.key, onUsed]);
 
-  const name = isValue ? `${shelfName(definition)} ${item.title}` : definition.metadata.name;
+  const name = isValue ? `${shelfName(definition)} ${item.title}` : item.variant ? item.title : definition.metadata.name;
   const about = item.custom ? 'not a stock value, made to order' : definition.metadata.description;
 
   if (onPick) {

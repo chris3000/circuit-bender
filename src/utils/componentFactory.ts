@@ -13,12 +13,14 @@ export const createComponentFromDefinition = (
   position: Position2D,
   parameters?: ComponentParameters,
 ): Component => {
+  const settings = { ...definition.defaultParameters, ...parameters };
   return {
     id: `comp_${nanoid(10)}` as ComponentId,
     type: definition.type,
     position,
-    rotation: 0,
-    parameters: { ...definition.defaultParameters, ...parameters },
+    // Facing the way a part of its kind should (a port's wire toward the inside), or as drawn
+    rotation: definition.orient?.(settings) ?? 0,
+    parameters: settings,
     pins: definition.pins.map(pin => ({
       ...pin,
       position: { ...pin.position },

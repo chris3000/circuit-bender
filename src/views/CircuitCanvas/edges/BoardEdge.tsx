@@ -3,6 +3,7 @@ import { type EdgeProps, getSmoothStepPath } from 'reactflow';
 import { buildRoundedPath } from '@/utils/wiring';
 import { useWireRoute } from '../routing/useWireRoutes';
 import { useIsSpliceTarget } from './spliceTarget';
+import { debugStroke } from './wireUtils';
 
 const WIRE_WIDTH = { power: 3, ground: 2.5, signal: 2 } as const;
 
@@ -33,7 +34,7 @@ export const BoardEdge = memo(function BoardEdge({
         <path d={edgePath} fill="none" stroke="#FF2D55" strokeOpacity={0.55} strokeWidth={strokeWidth + (taking ? 10 : 6)} strokeLinecap="round"
           data-testid={taking ? 'splice-target' : undefined} />
       )}
-      <path id={id} d={edgePath} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" opacity={0.85} />
+      <path id={id} d={edgePath} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" opacity={0.85} {...debugStroke(data?.debug)} />
       {route?.dots.map((dot) => (
         <circle key={`${dot.x},${dot.y}`} cx={dot.x} cy={dot.y} r={strokeWidth + 1} fill={color} />
       ))}

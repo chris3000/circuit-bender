@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { exampleCircuits } from '@/examples/circuits';
-import { exampleToCircuit } from '@/examples/load';
+import { openExample } from '@/routing/openExample';
 import { useReplaceCircuit } from './ReplaceGuard';
 
 export function ExamplesMenu() {
@@ -21,7 +21,8 @@ export function ExamplesMenu() {
   }, [open]);
 
   const handleLoad = useCallback((index: number) => {
-    replaceCircuit(exampleToCircuit(exampleCircuits[index]));
+    // Its address is the example's until it is saved
+    openExample(exampleCircuits[index], replaceCircuit);
     setOpen(false);
   }, [replaceCircuit]);
 

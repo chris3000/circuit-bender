@@ -280,3 +280,24 @@ describe('the pot and the oscillator', () => {
     }
   });
 });
+
+describe('the port', () => {
+  it('only joins wires: SOUND starts closed and the oscillator is heard through both ports', () => {
+    const { work, one, featured } = made(exampleOf('port').example.build());
+    expect(featured.type).toBe('port');
+    expect(one('switch').parameters.closed).toBe(1);
+    const out = one('audio-output');
+    expect(reading(work.bench({ seconds: 0.05, watch: [[out, 0]] }), out, 0).hertz).toBeGreaterThan(100);
+  });
+
+  it('the chip, its parts and both ports make a component with a POWER leg and an OUT leg', async () => {
+    const { makeComponent } = await import('@/subcircuits/make');
+    const { portedOscillator } = await import('@/examples/parts/basics');
+    const example = portedOscillator();
+    const { circuit } = made(example);
+    const result = makeComponent(circuit, example.inside.map((p) => p.id), { id: 'sc_ports', name: 'Tone' })!;
+    expect(result.instance.pins.map((p) => p.label).sort()).toEqual(['OUT', 'POWER']);
+    // Everything the words call its parts: the chip, its resistor, its capacitor and their grounds
+    expect(example.inside.map((p) => p.type).sort()).toEqual(['capacitor', 'cd40106', 'ground', 'ground', 'port', 'port', 'resistor']);
+  });
+});

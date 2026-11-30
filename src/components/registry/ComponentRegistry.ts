@@ -24,6 +24,15 @@ export class ComponentRegistry {
     this.definitions.set(definition.type, definition);
   }
 
+  /** Register a part, or replace the one of the same type (a component the player has changed). */
+  set(definition: ComponentDefinition): void {
+    this.definitions.set(definition.type, definition);
+  }
+
+  unregister(type: string): void {
+    this.definitions.delete(type);
+  }
+
   get(type: string): ComponentDefinition | undefined {
     return this.definitions.get(type);
   }

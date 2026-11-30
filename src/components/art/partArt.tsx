@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import type { ComponentParameters } from '@/types/circuit';
 import { formatValue } from '@/utils/parameterParser';
 import { resistorBands } from './resistorBands';
+import { HIGHEST_OCTAVE, keyRects, LOWEST_OCTAVE, octaveOf } from '@/utils/keyboardKeys';
 
 type Art = (params: ComponentParameters) => ReactNode;
 
@@ -541,4 +542,81 @@ export const junctionArt: Art = (params) => (
     <line x1={0} y1={-10.5} x2={0} y2={10.5} stroke="#333" strokeWidth={1.6} strokeLinecap="round" />
     {solderBlob(params)}
   </g>
+);
+
+/** Colours for drawing keys: on the shelf and the board, and in the schematic's ink. */
+export interface KeyColours { white: string; black: string; line: string; pressed: string }
+export const IVORY_KEYS: KeyColours = { white: '#F6F4EE', black: '#1C1C1C', line: '#8A8A86', pressed: '#FF2D55' };
+
+/**
+ * A keyboard's keys, `width` × `height` with their top left at (x, y), and
+ * the one sounding (`sounding`, or none) pressed down in pink.
+ */
+export function keysDrawing(x: number, y: number, width: number, height: number, colours: KeyColours, sounding: number | null, lineWidth = 0.6): ReactNode {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      {keyRects(width, height).map((r) => (
+        <rect key={r.key} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.black ? lineWidth : 0}
+          fill={r.key === sounding ? colours.pressed : r.black ? colours.black : colours.white}
+          stroke={r.black ? 'none' : colours.line} strokeWidth={lineWidth} />
+      ))}
+    </g>
+  );
+}
+
+/** The key that sounds, from a keyboard's parameters: its note while the gate is up. */
+export const soundingKey = (params: ComponentParameters): number | null =>
+  Number(params.gate ?? 0) >= 0.5 ? Number(params.note ?? 0) : null;
+
+/** How the octave switch is drawn: its two buttons, their arrows and the setting between them. */
+export interface OctaveLook { button: string; edge: string; ink: string; text: string }
+/** Its buttons: how big, and how far each is from the middle of the switch. */
+export const OCTAVE_BUTTON = { size: 10, apart: 22 };
+
+/** "OCT 0", "OCT +1", "OCT −2": the octave switch's setting. */
+export const octaveText = (octave: number) => `OCT ${octave > 0 ? '+' : octave < 0 ? '−' : ''}${Math.abs(octave)}`;
+
+/**
+ * A keyboard's octave switch, centred on (x, y): a button down, the setting,
+ * a button up. A button that can go no further is faint; the setting is
+ * pink while the keys are moved from where they start.
+ */
+export function octaveSwitchDrawing(x: number, y: number, params: ComponentParameters, look: OctaveLook): ReactNode {
+  const octave = octaveOf(params.octave);
+  const { size, apart } = OCTAVE_BUTTON;
+  const button = (cx: number, up: boolean, live: boolean) => (
+    <g opacity={live ? 1 : 0.35}>
+      <rect x={cx - size / 2} y={y - size / 2} width={size} height={size} rx={2} fill={look.button} stroke={look.edge} strokeWidth={0.8} />
+      <path d={up ? `M ${cx - 2.6} ${y + 1.4} L ${cx} ${y - 1.6} L ${cx + 2.6} ${y + 1.4} Z` : `M ${cx - 2.6} ${y - 1.4} L ${cx} ${y + 1.6} L ${cx + 2.6} ${y - 1.4} Z`}
+        fill={look.ink} />
+    </g>
+  );
+  return (
+    <g data-octave={octave}>
+      {button(x - apart, false, octave > LOWEST_OCTAVE)}
+      <text x={x} y={y + 2.3} textAnchor="middle" fontSize={6.5} fontFamily={PRINT_FONT} fontWeight="bold"
+        fill={octave === 0 ? look.text : '#FF2D55'}>{octaveText(octave)}</text>
+      {button(x + apart, true, octave < HIGHEST_OCTAVE)}
+    </g>
+  );
+}
+
+/** Where the octave switch is on the keyboard's case, from its centre: in the strip above the keys, on the right. */
+export const CASE_OCTAVE_SWITCH = { x: 54, y: -17 };
+const CASE_OCTAVE: OctaveLook = { button: '#4A4A4D', edge: '#151515', ink: '#D8D8D8', text: '#BDBDBD' };
+
+/** A small synthesizer keyboard: a dark case, a strip with a light and the octave switch, and two octaves of keys. 184 × 52, centred. */
+export const keyboardBody: Art = (params) => (
+  <g>
+    <rect x={-92} y={-26} width={184} height={52} rx={4} fill="#2E2E30" stroke="#151515" strokeWidth={1} />
+    <rect x={-89} y={-24} width={178} height={2} rx={1} fill="white" opacity={0.12} />
+    <circle cx={-82} cy={-17} r={2.2} fill={soundingKey(params) === null ? '#5A1020' : '#FF2D55'} />
+    <text x={-76} y={-14.5} fontSize={6.5} fill="#BDBDBD" fontFamily={PRINT_FONT} fontWeight="bold">CV · GATE</text>
+    {octaveSwitchDrawing(CASE_OCTAVE_SWITCH.x, CASE_OCTAVE_SWITCH.y, params, CASE_OCTAVE)}
+    {keysDrawing(-86, -10, 172, 32, IVORY_KEYS, soundingKey(params), 0.7)}
+  </g>
+);
+
+export const keyboardArt: Art = (params) => (
+  <g transform="scale(0.25 0.42)">{keyboardBody(params)}</g>
 );

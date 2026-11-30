@@ -9,6 +9,8 @@ import { getWireColor, getWireType } from './edges/wireUtils';
 import { resolveWireColors } from '@/utils/wireColors';
 import type { Component, ComponentId, PinId, ConnectionId } from '@/types/circuit';
 import { useWireRoutes, type PlacedComponent } from './routing/useWireRoutes';
+import { isSubcircuitType } from '@/subcircuits/library';
+import { SUBCIRCUIT_NODE } from './nodes/SubcircuitNode';
 
 export interface CircuitNodeData {
   component: Component;
@@ -44,7 +46,8 @@ export function useCircuitSync(
   const derivedNodes: Node<CircuitNodeData>[] = useMemo(() => {
     return components.map((comp) => ({
       id: comp.id,
-      type: comp.type,
+      // Every component the player made is drawn by the one node type
+      type: isSubcircuitType(comp.type) ? SUBCIRCUIT_NODE : comp.type,
       position: { x: comp.position.x, y: comp.position.y },
       selected: selectedComponents.includes(comp.id),
       data: {
@@ -93,6 +96,9 @@ export function useCircuitSync(
       const toComp = circuit.getComponent(conn.to.componentId);
       const fromPin = fromComp?.pins.find(p => p.id === conn.from.pinId);
       const toPin = toComp?.pins.find(p => p.id === conn.to.pinId);
+      // A wire to a debug part goes with it: dashed, and faint while the part is off
+      const ends = [fromComp?.debug, toComp?.debug];
+      const debug = ends.includes('off') ? 'off' : ends.includes('on') ? 'on' : undefined;
 
       return {
         id: conn.id,
@@ -114,6 +120,7 @@ export function useCircuitSync(
           // The color the user gave this wire's net, in the shade for this view
           userColor: userColors.get(conn.id)?.[viewMode],
           connectionId: conn.id,
+          debug,
           sourceComp: conn.from.componentId,
           sourcePin: conn.from.pinId,
           targetComp: conn.to.componentId,

@@ -74,7 +74,7 @@ interface PanelArtProps {
 }
 
 export function PanelArt({ layout, name, footnote }: PanelArtProps) {
-  const { width, height, face, divider, split } = layout;
+  const { width, height, face, divider, keysDivider, split } = layout;
   const left = face.left + PANEL.margin, right = face.right - PANEL.margin;
   const stripe = PANEL.header - 20;
   const vents = Array.from({ length: 9 }, (_, i) => right - 4 - i * 9);
@@ -119,6 +119,7 @@ export function PanelArt({ layout, name, footnote }: PanelArtProps) {
       </g>
 
       {divider !== null && <Engraved x1={left} y1={divider} x2={right} y2={divider} />}
+      {keysDivider !== null && <Engraved x1={left} y1={keysDivider} x2={right} y2={keysDivider} />}
       {split && <Engraved x1={Math.round(split.x)} y1={split.top + 22} x2={Math.round(split.x)} y2={split.bottom - 14} />}
 
       {/* Footer: small print and vent slots */}

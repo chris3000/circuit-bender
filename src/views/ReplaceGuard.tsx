@@ -2,8 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useCircuit } from '@/context/CircuitContext';
 import type { Circuit } from '@/models/Circuit';
 
-/** `unsaved`: the new circuit is work that has not been kept anywhere yet (a class's circuit), not a file that was opened. */
-type Replace = (next: Circuit, options?: { unsaved?: boolean }) => void;
+/**
+ * `unsaved`: the new circuit is work that has not been kept anywhere yet (a
+ * class's circuit), not a file that was opened. `onCancel`: what to do if the
+ * person chooses to keep what they have.
+ */
+type Replace = (next: Circuit, options?: { unsaved?: boolean; onCancel?: () => void }) => void;
 
 const ReplaceContext = createContext<Replace>(() => {});
 
@@ -19,16 +23,19 @@ const FONT = "'Courier New', Courier, monospace";
 
 export function ReplaceGuard({ children }: { children: ReactNode }) {
   const { circuit, isDirty, loadCircuit } = useCircuit();
-  const [pending, setPending] = useState<{ circuit: Circuit; unsaved: boolean } | null>(null);
+  const [pending, setPending] = useState<{ circuit: Circuit; unsaved: boolean; onCancel?: () => void } | null>(null);
 
   const replace = useCallback<Replace>((next, options) => {
     const unsaved = options?.unsaved === true;
     // An emptied canvas has nothing left to lose
-    if (isDirty && circuit.getComponents().length > 0) setPending({ circuit: next, unsaved });
+    if (isDirty && circuit.getComponents().length > 0) setPending({ circuit: next, unsaved, onCancel: options?.onCancel });
     else loadCircuit(next, { dirty: unsaved });
   }, [circuit, isDirty, loadCircuit]);
 
-  const cancel = useCallback(() => setPending(null), []);
+  const cancel = useCallback(() => {
+    pending?.onCancel?.();
+    setPending(null);
+  }, [pending]);
   const confirm = useCallback(() => {
     if (pending) loadCircuit(pending.circuit, { dirty: pending.unsaved });
     setPending(null);

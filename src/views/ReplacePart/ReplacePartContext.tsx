@@ -3,6 +3,8 @@ import { useCircuit } from '@/context/CircuitContext';
 import type { Component, ComponentDefinition, ComponentId, ComponentParameters } from '@/types/circuit';
 import { fitsInPlaceOf, replacePart } from '@/utils/circuitEdits';
 import { generateComponentId } from '@/utils/ids';
+import { ComponentRegistry } from '@/components/registry/ComponentRegistry';
+import { steppedValue } from '@/views/ComponentDrawer/catalog';
 
 export interface ReplacePart {
   /** The part being swapped for another, if one is. */
@@ -18,11 +20,17 @@ export interface ReplacePart {
   fits: (definition: ComponentDefinition) => boolean;
   /** Put a part of this kind, with these parameters, in the target's place. One undo step. */
   replaceWith: (definition: ComponentDefinition, parameters: ComponentParameters) => void;
+  /**
+   * Give the target the next stocked value up (1) or down (-1), and keep it
+   * as the target, so the next step goes on from there. One undo step each;
+   * false when there is no value that way (or the part comes in none).
+   */
+  step: (direction: 1 | -1) => boolean;
 }
 
 const IDLE: ReplacePart = {
   target: null, wide: false,
-  begin: () => {}, widen: () => {}, cancel: () => {}, fits: () => false, replaceWith: () => {},
+  begin: () => {}, widen: () => {}, cancel: () => {}, fits: () => false, replaceWith: () => {}, step: () => false,
 };
 
 const ReplacePartContext = createContext<ReplacePart>(IDLE);
@@ -33,7 +41,7 @@ export function useReplacePart(): ReplacePart {
 }
 
 export function ReplacePartProvider({ children }: { children: React.ReactNode }) {
-  const { circuit, editCircuit, setSelection } = useCircuit();
+  const { circuit, editCircuit, setSelection, updateComponent } = useCircuit();
   const [state, setState] = useState<{ id: ComponentId; wide: boolean } | null>(null);
   const target = state ? circuit.getComponent(state.id) ?? null : null;
 
@@ -62,11 +70,20 @@ export function ReplacePartProvider({ children }: { children: React.ReactNode })
     setSelection([definition.type === target.type ? id : newId], []);
   }, [circuit, target, editCircuit, setSelection]);
 
+  const step = useCallback((direction: 1 | -1) => {
+    if (!target) return false;
+    const definition = ComponentRegistry.getInstance().get(target.type);
+    const next = definition ? steppedValue(definition, target.parameters, direction) : null;
+    if (!next) return false;
+    updateComponent(target.id, { parameters: { ...target.parameters, ...next } });
+    return true;
+  }, [target, updateComponent]);
+
   const value = useMemo<ReplacePart>(() => ({
     target: target && target.type !== 'junction' ? target : null,
     wide: state?.wide ?? false,
-    begin, widen, cancel, fits, replaceWith,
-  }), [target, state?.wide, begin, widen, cancel, fits, replaceWith]);
+    begin, widen, cancel, fits, replaceWith, step,
+  }), [target, state?.wide, begin, widen, cancel, fits, replaceWith, step]);
 
   return <ReplacePartContext.Provider value={value}>{children}</ReplacePartContext.Provider>;
 }

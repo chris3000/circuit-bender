@@ -45,7 +45,7 @@ describe('the parts shelf', () => {
     expect(shown.filter((k) => k.startsWith('resistor@'))).toHaveLength(12);
     expect(shown.filter((k) => k.startsWith('capacitor@'))).toHaveLength(12);
     expect(shown.filter((k) => k.startsWith('potentiometer@'))).toHaveLength(8);
-    expect(screen.getByText('161')).toBeInTheDocument(); // everything in stock
+    expect(screen.getByText('165')).toBeInTheDocument(); // everything in stock, and the three ports
   });
 
   it('names each part and says what it is', () => {

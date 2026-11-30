@@ -4,6 +4,9 @@ import type { CircuitMetadata } from '@/types/circuit';
 
 const STORAGE_KEY_PREFIX = 'circuit_bender_';
 const CIRCUITS_INDEX_KEY = `${STORAGE_KEY_PREFIX}index`;
+/** Sent on `window` when a circuit is saved or deleted, for whatever shows the list (and the address bar). */
+export const SAVES_CHANGED = 'circuit-bender:saves';
+const announce = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(SAVES_CHANGED)); };
 
 interface CircuitListItem {
   id: string;
@@ -18,6 +21,7 @@ export class StorageManager {
 
     localStorage.setItem(key, serialized);
     this.updateIndex(circuit);
+    announce();
   }
 
   loadCircuit(id: string): Circuit | null {
@@ -34,6 +38,11 @@ export class StorageManager {
       console.error('Failed to load circuit:', error);
       return null;
     }
+  }
+
+  /** Whether a circuit is saved under `id`. */
+  isSaved(id: string): boolean {
+    return this.listCircuits().some((c) => c.id === id);
   }
 
   listCircuits(): CircuitListItem[] {
@@ -53,6 +62,7 @@ export class StorageManager {
     const key = this.getCircuitKey(id);
     localStorage.removeItem(key);
     this.removeFromIndex(id);
+    announce();
   }
 
   private getCircuitKey(id: string): string {

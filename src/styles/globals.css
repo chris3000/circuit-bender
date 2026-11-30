@@ -95,3 +95,78 @@ body {
 [data-bend-over] * {
   cursor: crosshair !important;
 }
+
+/* A part's outline while the pointer is over it (not while bending: then a
+   press is for a jumper, not the part) */
+.part-hover-outline {
+  opacity: 0;
+  transition: opacity 80ms;
+}
+.react-flow__node:hover .part-hover-outline {
+  opacity: 1;
+}
+[data-bending] .react-flow__node:hover .part-hover-outline {
+  opacity: 0;
+}
+
+/* A part's name says it can be edited */
+.part-name:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+/* The turn handle: grab it and the part turns with the pointer */
+.rotate-handle {
+  cursor: grab;
+}
+.rotate-handle:active,
+[data-spinning] .rotate-handle {
+  cursor: grabbing;
+}
+.rotate-handle:hover {
+  filter: brightness(1.1);
+}
+
+/* The tag on a debug part (inside a component, only for trying it out), and the switch for it */
+.debug-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+  padding: 0 6px 0 4px;
+  border: 1px solid #222;
+  border-radius: 7px;
+  background: #222;
+  color: #F5F5F5;
+  font: bold 8px/12px 'Courier New', Courier, monospace;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  z-index: 9;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+.debug-badge:hover {
+  filter: brightness(1.3);
+}
+.debug-badge-light {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #FF2D55;
+}
+.debug-badge[aria-pressed="false"] {
+  background: #F5F5F5;
+  color: #222;
+}
+.debug-badge[aria-pressed="false"]:hover {
+  filter: brightness(0.95);
+}
+.debug-badge[aria-pressed="false"] .debug-badge-light {
+  background: none;
+  box-shadow: inset 0 0 0 1px #222;
+}
+/* Switched off: everything but its tag (and the turn handle) is faint */
+.part-debug-off > :not(.debug-badge):not(.rotate-handle) {
+  opacity: 0.35;
+  filter: grayscale(1);
+}

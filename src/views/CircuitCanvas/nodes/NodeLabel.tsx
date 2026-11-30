@@ -4,7 +4,8 @@ import type { Component } from '@/types/circuit';
 import { MAX_PART_NAME_LENGTH } from '@/utils/partNames';
 import { labelPlacement, LABEL_FONT_SIZE, type ViewMode } from '../routing/layout';
 
-const PLACEHOLDER = '+ name';
+/** What a selected part without a name offers in its place. */
+export const NAME_PLACEHOLDER = '+ name';
 
 interface NodeLabelProps {
   component: Component;
@@ -17,7 +18,8 @@ interface NodeLabelProps {
 
 /**
  * The part's name ("WACKY", "CUTOFF"), on a side of the symbol that has no
- * pins. Double-click to rename; a selected part without a name offers to add one.
+ * pins. Double-click a name to rename the part; a selected part without a
+ * name offers one ("+ name"), which a single click starts.
  */
 export function NodeLabel({ component, viewMode, selected, width, height }: NodeLabelProps) {
   const { updateComponent } = useCircuit();
@@ -31,7 +33,7 @@ export function NodeLabel({ component, viewMode, selected, width, height }: Node
   }, [component.id, name, updateComponent]);
 
   if (!name && !selected && !editing) return null;
-  const shown = name || PLACEHOLDER;
+  const shown = name || NAME_PLACEHOLDER;
   const placement = labelPlacement(component, viewMode, editing ? 'M'.repeat(12) : shown);
   if (!placement) return null;
   const { box, align } = placement;
@@ -80,7 +82,11 @@ export function NodeLabel({ component, viewMode, selected, width, height }: Node
 
   return (
     <div
-      title={name ? 'Double-click to rename' : 'Double-click to name this part'}
+      className="part-name"
+      data-testid="part-name"
+      title={name ? 'Double-click to rename' : 'Click to name this part'}
+      // The offer is a button: one click. A name is text: a double-click, so a click still picks the part up
+      onClick={name ? undefined : (e) => { e.stopPropagation(); setEditing(true); }}
       onDoubleClick={(e) => { e.stopPropagation(); setEditing(true); }}
       style={{
         ...base,

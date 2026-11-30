@@ -4,10 +4,12 @@ import { ComponentRegistry } from '@/components/registry/ComponentRegistry';
 import { parseValue } from '@/utils/parameterParser';
 import { valueParameters } from '@/utils/partValue';
 import { rotateParts } from '@/utils/circuitEdits';
+import { HIGHEST_OCTAVE, keysReach, LOWEST_OCTAVE, noteName, octaveOf } from '@/utils/keyboardKeys';
+import { octaveText } from '@/components/art/partArt';
 import { SIGNAL_WAVE_NAMES } from '@/components/definitions/AudioInput';
 import { MAX_PART_NAME_LENGTH } from '@/utils/partNames';
 import { resolveWireColors, WIRE_COLORS } from '@/utils/wireColors';
-import type { Component, ComponentId, ComponentParameters, Connection, ConnectionId } from '@/types/circuit';
+import type { Component, ComponentId, ComponentParameters, Connection, ConnectionId, DebugState } from '@/types/circuit';
 import type { MeterReading, MeterTarget } from '@/simulation/worklet/Instruments';
 import { OVERLOADED, useInstruments } from '@/views/Instruments';
 import { useReplacePart } from '@/views/ReplacePart/ReplacePartContext';
@@ -15,7 +17,16 @@ import { usePartExamples } from '@/views/PartExamples/PartExamplesContext';
 import { ASKS_ABOUT_PART } from '@/views/PartExamples/asks';
 import { meterTargetOf, sameTarget } from '@/utils/meterTarget';
 import { formatAmps, formatHertz, formatRange, formatVolts } from '@/utils/readings';
+import { PORT_ROTATION, PORT_SIDES, portSide } from '@/components/definitions/Port';
+import {
+  duplicateSubcircuit, freshName, getSubcircuit, newSubcircuitId, saveSubcircuit, setSubcircuitRemoved,
+  subcircuitIdOf, subcircuitType, updateSubcircuit, useLibraryVersion,
+} from '@/subcircuits/library';
+import { makeComponent } from '@/subcircuits/make';
+import { canBeDebug, isDebugPart } from '@/subcircuits/debug';
+import { instancesOf, switchInstance } from '@/subcircuits/instances';
 import styles from './Inspector.module.css';
+import madeStyles from '@/views/Subcircuits/Subcircuits.module.css';
 
 interface InspectorProps {
   /** Wire colors are shown in the shade they have in this view. */
@@ -37,7 +48,7 @@ function partName(component: Component): string {
  * The same edits exist as gestures on the canvas (double-click to swap or rename, R, right-click, Delete).
  */
 export function Inspector({ viewMode, onDeleteComponents, onAddProbe }: InspectorProps) {
-  const { circuit, selectedComponents, selectedConnections, editCircuit, setWireColor, clearSelection } = useCircuit();
+  const { circuit, selectedComponents, selectedConnections, editCircuit, setWireColor, clearSelection, setSelection } = useCircuit();
   const { begin: beginReplace } = useReplacePart();
 
   const parts = selectedComponents
@@ -57,6 +68,15 @@ export function Inspector({ viewMode, onDeleteComponents, onAddProbe }: Inspecto
     clearSelection();
   }, [parts, wires, onDeleteComponents, clearSelection]);
 
+  // The selected parts go inside a new component, and one of it takes their place
+  const make = () => {
+    const made = makeComponent(circuit, parts.map((p) => p.id), { id: newSubcircuitId(), name: freshName('Component') });
+    if (!made) return;
+    saveSubcircuit(made.subcircuit);
+    editCircuit(() => made.circuit);
+    setSelection([made.instance.id], []);
+  };
+
   if (parts.length === 0 && wires.length === 0) return null;
 
   // Keys typed here are text, not canvas shortcuts (R would rotate, Backspace delete)
@@ -66,7 +86,18 @@ export function Inspector({ viewMode, onDeleteComponents, onAddProbe }: Inspecto
   if (parts.length === 1) {
     body = <PartFields key={parts[0].id} part={parts[0]} />;
   } else if (parts.length > 1) {
-    body = <div><div className={styles.kind}>{parts.length} parts</div></div>;
+    body = (
+      <>
+        <div><div className={styles.kind}>{parts.length} parts</div></div>
+        <div className={styles.field}>
+          <button className={styles.button} style={{ flex: 'none' }} data-testid="make-component" onClick={make}
+            title="Put these parts inside a component of your own, to use again in other circuits">
+            Make a component
+          </button>
+          <p className={madeStyles.note}>Wires that leave the selection become its ports.</p>
+        </div>
+      </>
+    );
   } else if (wires.length === 1) {
     const wire = wires[0];
     const from = circuit.getComponent(wire.from.componentId);
@@ -128,6 +159,7 @@ export function Inspector({ viewMode, onDeleteComponents, onAddProbe }: Inspecto
     <aside className={styles.panel} aria-label="Selection" data-testid="inspector"
       onKeyDown={keepKeys} onKeyUp={keepKeys}>
       {body}
+      {parts.length > 0 && <DebugFields parts={parts} />}
       {parts.length === 1 && <Overload part={parts[0]} />}
       {meterTarget && <Meter key={`${meterTarget.componentId}:${meterTarget.pinId ?? ''}`} target={meterTarget} />}
       {colorField}
@@ -135,7 +167,7 @@ export function Inspector({ viewMode, onDeleteComponents, onAddProbe }: Inspecto
         <div className={styles.field}>
           <div className={styles.label}>Rotation</div>
           <div className={styles.row}>
-            <button className={styles.button} onClick={() => rotate(-90)} title="Rotate a quarter turn anticlockwise" aria-label="Rotate anticlockwise">
+            <button className={styles.button} onClick={() => rotate(-90)} title="Rotate a quarter turn anticlockwise (Shift+R)" aria-label="Rotate anticlockwise">
               <RotateIcon flip />
             </button>
             {angle && <span className={styles.angle}>{angle}</span>}
@@ -251,15 +283,28 @@ function PartFields({ part }: { part: Component }) {
   const valueField = definition?.value;
   const control = definition?.control;
 
+  const made = subcircuitIdOf(part.type);
+
   return (
     <>
-      <div>
-        <div className={styles.kind}>{definition?.metadata.name ?? part.type}</div>
-        {definition && !valueField && <div className={styles.description}>{definition.metadata.description}</div>}
-      </div>
+      {made ? <ComponentFields part={part} id={made} /> : (
+        <div>
+          <div className={styles.kind}>{definition?.metadata.name ?? part.type}</div>
+          {definition && !valueField && <div className={styles.description}>{definition.metadata.description}</div>}
+        </div>
+      )}
+
+      {part.type === 'port' && (
+        <Choice label="Side" group="Which side of the component" value={portSide(part.parameters)}
+          options={[['input', 'In, left'], ['output', 'Out, right'], ['power', 'Power, top']]}
+          onChange={(side) => updateComponent(part.id, {
+            parameters: { ...part.parameters, side: PORT_SIDES.indexOf(side) }, rotation: PORT_ROTATION[side],
+          })} />
+      )}
 
       {part.type !== 'junction' && (
-        <TextField label="Name" value={part.label ?? ''} placeholder="none" maxLength={MAX_PART_NAME_LENGTH}
+        <TextField label={made ? 'This one\'s name' : part.type === 'port' ? 'Name (the leg\'s name)' : 'Name'}
+          value={part.label ?? ''} placeholder="none" maxLength={MAX_PART_NAME_LENGTH}
           onCommit={(raw) => {
             const next = raw.trim();
             if (next !== (part.label ?? '')) updateComponent(part.id, { label: next || undefined });
@@ -347,6 +392,23 @@ function PartFields({ part }: { part: Component }) {
         </>
       )}
 
+      {part.type === 'keyboard' && (
+        <>
+          <div className={styles.field} data-testid="keyboard-playing">
+            <span className={styles.label}>Playing<span className={styles.readout}>
+              {Number(part.parameters.gate ?? 0) >= 0.5 ? noteName(Number(part.parameters.note ?? 0), octaveOf(part.parameters.octave)) : 'nothing'}
+            </span></span>
+            <span className={styles.hint}>
+              CV {(Number(part.parameters.note ?? 0) / 12 + octaveOf(part.parameters.octave)).toFixed(2)} V. Play its keys with the mouse, or turn on KEYS or MIDI at the top to play it from the computer's keys or a MIDI keyboard.
+            </span>
+          </div>
+          <Choice label={`Octave: keys play ${keysReach(octaveOf(part.parameters.octave))}`} group="Octave switch"
+            value={String(octaveOf(part.parameters.octave))}
+            options={OCTAVES.map((o) => [String(o), octaveText(o).replace('OCT ', '')])}
+            onChange={(octave) => setParameters({ octave: Number(octave) })} />
+        </>
+      )}
+
       {/* The control the part has on the canvas, whatever it is: here it stays where it is put */}
       {control?.kind === 'dial' && (
         <SliderField label={control.name} min={0} max={1} step={0.01}
@@ -369,9 +431,132 @@ function PartFields({ part }: { part: Component }) {
   );
 }
 
-/** A pair of buttons for something that is one way or the other. */
+/**
+ * A component the player made: its name and description (which belong to
+ * the component, so every copy has them), the way inside, and a copy of its
+ * own for this one.
+ */
+function ComponentFields({ part, id }: { part: Component; id: string }) {
+  const { circuit, editCircuit, enterComponent } = useCircuit();
+  useLibraryVersion();
+  const sub = getSubcircuit(id);
+  if (!sub) {
+    return <div><div className={styles.kind}>Component</div><div className={styles.description}>This component is missing from this browser.</div></div>;
+  }
+  const copies = instancesOf(circuit, part.type).length;
+  const clone = () => {
+    const copy = duplicateSubcircuit(id);
+    if (copy) editCircuit((c) => switchInstance(c, part.id, subcircuitType(copy.id)));
+  };
+  return (
+    <>
+      <div className={styles.kind}>Component</div>
+      <TextField label="Component name" value={sub.name} maxLength={40} hint="It needs a name"
+        onCommit={(raw) => {
+          const name = raw.trim();
+          if (!name) return false;
+          updateSubcircuit(id, { name });
+          return true;
+        }} />
+      <DescriptionField value={sub.description} onCommit={(description) => updateSubcircuit(id, { description })} />
+      <p className={madeStyles.note} data-testid="component-shared">
+        {copies > 1 ? `There are ${copies} in this circuit. ` : ''}Changing it changes every one, in every circuit.
+      </p>
+      {sub.removed && (
+        <p className={madeStyles.note}>
+          It is off your shelf.{' '}
+          <button className={styles.button} onClick={() => setSubcircuitRemoved(id, false)}>Put it back</button>
+        </p>
+      )}
+      <div className={styles.row}>
+        <button className={styles.button} data-testid="component-open" onClick={() => enterComponent(id)}
+          title="Open it to change what is inside (or double-click it)">
+          Open
+        </button>
+        <button className={styles.button} data-testid="component-clone" onClick={clone}
+          title="Make this one a copy of its own: changing it no longer changes the others, nor they it">
+          Clone
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** A few lines of text, applied when left. */
+function DescriptionField({ value, onCommit }: { value: string; onCommit: (text: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { setDraft(value); }, [value]);
+  const commit = () => { if (draft.trim() !== value) onCommit(draft.trim()); };
+  return (
+    <label className={styles.field}>
+      <span className={styles.label}>Description</span>
+      <textarea className={madeStyles.textarea} value={draft} maxLength={400} spellCheck
+        placeholder="What it does, what its ports are for" data-testid="component-description"
+        data-settled={draft === value}
+        onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Escape') setDraft(value); }} />
+    </label>
+  );
+}
+
+/** Buttons for one of a few things. */
+/** The octave switch's settings, lowest first. */
+const OCTAVES = Array.from({ length: HIGHEST_OCTAVE - LOWEST_OCTAVE + 1 }, (_, i) => LOWEST_OCTAVE + i);
+
+function Choice<T extends string>({ label, group, value, options, onChange }: {
+  label: string; group: string; value: T; options: Array<[T, string]>; onChange: (value: T) => void;
+}) {
+  return (
+    <div className={styles.field}>
+      <div className={styles.label}>{label}</div>
+      <div className={styles.row} role="group" aria-label={group}>
+        {options.map(([option, text]) => {
+          const active = value === option;
+          return (
+            <button key={option} aria-pressed={active} className={`${styles.button} ${active ? styles.pressed : ''}`}
+              onClick={() => { if (!active) onChange(option); }}>
+              {text}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Inside a component: whether the selected parts are part of it or debug
+ * parts, there only to try it out (`subcircuits/debug.ts`), and whether those
+ * are switched on. One undo step for the whole selection.
+ */
+function DebugFields({ parts }: { parts: Component[] }) {
+  const { editCircuit, editing } = useCircuit();
+  const able = parts.filter(canBeDebug);
+  if (able.length === 0 || (editing.length === 0 && !able.some(isDebugPart))) return null;
+  const all = (test: (part: Component) => boolean) => (able.every(test) ? true : able.some(test) ? null : false);
+  const set = (debug: DebugState | undefined) => editCircuit((circuit) =>
+    able.reduce((next, part) => (part.debug === debug ? next : next.updateComponent(part.id, { debug })), circuit));
+  const debug = all(isDebugPart);
+  return (
+    <>
+      <TwoWay label="Debug part" group="Debug part" off="No" on="Yes" value={debug}
+        onChange={(yes) => set(yes ? 'on' : undefined)} />
+      {debug && (
+        <TwoWay label="Switched" group="Debug part switched on or off" off="Off" on="On" value={all((part) => part.debug === 'on')}
+          onChange={(on) => set(on ? 'on' : 'off')} />
+      )}
+      {debug !== false && (
+        <p className={madeStyles.note}>
+          A debug part is here only to try the component out. It is left out of the component everywhere it is used.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A pair of buttons for something that is one way or the other (null: some of each, neither pressed). */
 function TwoWay({ label, group, off, on, value, onChange }: {
-  label: string; group: string; off: string; on: string; value: boolean; onChange: (on: boolean) => void;
+  label: string; group: string; off: string; on: string; value: boolean | null; onChange: (on: boolean) => void;
 }) {
   return (
     <div className={styles.field}>

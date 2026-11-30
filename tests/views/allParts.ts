@@ -22,6 +22,7 @@ import { speakerDefinition } from '@/components/definitions/Speaker';
 import { pushButtonDefinition } from '@/components/definitions/PushButton';
 import { bodyContactDefinition } from '@/components/definitions/BodyContact';
 import { audioInputDefinition } from '@/components/definitions/AudioInput';
+import { keyboardDefinition } from '@/components/definitions/Keyboard';
 import { cd4049Definition } from '@/components/definitions/CD4049';
 import { cd4013Definition } from '@/components/definitions/CD4013';
 import { lm324Definition } from '@/components/definitions/LM324';
@@ -33,6 +34,7 @@ import { piezoDefinition } from '@/components/definitions/Piezo';
 import { diode1N4004Definition } from '@/components/definitions/Diode1N4004';
 import { jfet2N5457Definition } from '@/components/definitions/JFET2N5457';
 import { transistor2N3906Definition } from '@/components/definitions/Transistor2N3906';
+import { portDefinition } from '@/components/definitions/Port';
 
 /** In the order main.tsx registers them. */
 export const ALL_PARTS: ComponentDefinition[] = [
@@ -41,7 +43,8 @@ export const ALL_PARTS: ComponentDefinition[] = [
   audioOutputJackDefinition, ledDefinition, switchDefinition, junctionDefinition,
   ne555Definition, cd4093Definition, cd4040Definition, cd4017Definition, lm386Definition,
   ldrDefinition, speakerDefinition, pushButtonDefinition, bodyContactDefinition,
-  audioInputDefinition, cd4049Definition, cd4013Definition, lm324Definition, tl072Definition, lm13700Definition,
+  audioInputDefinition, keyboardDefinition, cd4049Definition, cd4013Definition, lm324Definition, tl072Definition, lm13700Definition,
   switchSpdtDefinition, optoCouplerDefinition, piezoDefinition, diode1N4004Definition, jfet2N5457Definition, transistor2N3906Definition,
+  portDefinition,
 ];
 

@@ -33,10 +33,19 @@ export interface Component {
   rotation: number; // 0, 90, 180, 270
   /** Name shown next to the part ("WACKY", "CUTOFF"). Has no effect on the simulation. */
   label?: string;
+  /**
+   * A debug part, inside a component the player made: there only to try the
+   * component out while its inside is open, and never part of it ('off': left
+   * out while the inside is open too). See `subcircuits/debug.ts`.
+   */
+  debug?: DebugState;
   parameters: ComponentParameters;
   pins: Pin[];
   state: ComponentState;
 }
+
+/** Whether a debug part is in the circuit while its component's inside is open. */
+export type DebugState = 'on' | 'off';
 
 export interface Connection {
   id: ConnectionId;
@@ -132,6 +141,24 @@ export interface ComponentShelf {
    * share one are offered in place of each other when a part is swapped.
    */
   alike?: string[];
+  /**
+   * For a part that comes in a few fixed kinds that are set by its
+   * parameters (a port: an input, an output, power or ground): one tile for
+   * each on the shelf, and the others offered when one is swapped.
+   */
+  variants?: ShelfVariant[];
+}
+
+/** One kind of a part that comes in several (`ComponentShelf.variants`). */
+export interface ShelfVariant {
+  /** Names it among the part's kinds, for good: "output". */
+  key: string;
+  /** Its name on the shelf: "Output port". */
+  title: string;
+  caption?: string;
+  /** What a part of this kind is set to, over the part's defaults. */
+  parameters: ComponentParameters;
+  keywords?: string[];
 }
 
 /**
@@ -140,10 +167,11 @@ export interface ComponentShelf {
  */
 export interface ComponentCover {
   /**
-   * Knobs, toggles, buttons and touch pads are inputs; lamps, the pilot
-   * light, jacks and speakers are outputs.
+   * Knobs, toggles, buttons, touch pads and keys (a keyboard, on a row of
+   * its own along the bottom) are inputs; lamps, the pilot light, jacks and
+   * speakers are outputs.
    */
-  control: 'knob' | 'toggle' | 'button' | 'pad' | 'lamp' | 'pilot' | 'jack' | 'speaker';
+  control: 'knob' | 'toggle' | 'button' | 'pad' | 'keys' | 'lamp' | 'pilot' | 'jack' | 'speaker';
   /**
    * The live parameter an input sets: a knob 0 to 1, a toggle 0 or 1, a
    * button 1 while it is held, a pad 0 to 1 (how hard) while it is touched.
@@ -193,12 +221,20 @@ export interface ComponentDefinition {
   type: string;
   metadata: {
     name: string;
-    category: 'passive' | 'active' | 'ic' | 'power' | 'control';
+    /** `builtin`: the components that come with the app; `made`: the player's own; `port`: what both are made with. */
+    category: 'passive' | 'active' | 'ic' | 'power' | 'control' | 'builtin' | 'made' | 'port';
     description: string;
   };
   pins: PinDefinition[];
   defaultParameters: ComponentParameters;
   value?: ComponentValue;
+  /**
+   * How a new part with these parameters is turned (degrees), for a part
+   * whose parameters decide which way it should face: a port's wire leaves
+   * toward the inside of its component, whichever side it is on. A part
+   * swapped for another kind of the same part turns by the difference.
+   */
+  orient?: (parameters: ComponentParameters) => number;
   /**
    * For a part with more than two legs: the two (by position among `pins`) a
    * wire most likely goes in and out by, which are the ones wired up when the

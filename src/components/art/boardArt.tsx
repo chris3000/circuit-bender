@@ -18,7 +18,7 @@ import { formatValue } from '@/utils/parameterParser';
 import {
   BLACK, BRASS, BRASS_DARK, METAL, METAL_DARK, METAL_LIGHT, PRINT_FONT, Print,
   capacitorBody, capacitorKind, changeoverBody, diodeBody, groundArt, inputJackBody, jackBody, ldrBody, ledBody, optoBody,
-  piezoBody, pushButtonBody, rectifierBody, resistorBody, speakerBody, switchBody, touchPadsBody, transistorBody,
+  keyboardBody, piezoBody, pushButtonBody, rectifierBody, resistorBody, speakerBody, switchBody, touchPadsBody, transistorBody,
 } from './partArt';
 
 type Art = (params: ComponentParameters) => ReactNode;
@@ -333,3 +333,12 @@ export const potentiometerBoard: Art = (params) => {
     </g>
   );
 };
+
+/** Keyboard: CV at (100, -10) and GATE at (100, 10), on the right of its case. */
+export const keyboardBoard: Art = (params) => (
+  <g>
+    <Leg from={[100, -10]} to={[90, -10]} />
+    <Leg from={[100, 10]} to={[90, 10]} />
+    <g transform="translate(-4 0)">{keyboardBody(params)}</g>
+  </g>
+);

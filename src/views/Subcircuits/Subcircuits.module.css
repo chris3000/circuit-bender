@@ -1,0 +1,142 @@
+/* Above the canvas while a component's inside is open */
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 14px;
+  background: #222;
+  color: #F5F5F5;
+  font-family: 'Courier New', Courier, monospace;
+}
+
+.kind {
+  flex: none;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #FF2D55;
+}
+
+.path {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.crumb {
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: #bbb;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.crumb:hover {
+  color: white;
+}
+
+.here {
+  font-weight: bold;
+  color: white;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #aaa;
+}
+
+.done {
+  flex: none;
+  padding: 5px 14px;
+  background: #FF2D55;
+  border: none;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: bold;
+  color: white;
+  cursor: pointer;
+}
+
+.done:hover {
+  background: #e0244a;
+}
+
+/* Debug mode, and the switch for every debug part */
+.debugMode,
+.debugAll {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: none;
+  border: 1px solid #666;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: bold;
+  color: #ddd;
+  cursor: pointer;
+}
+
+.debugMode:hover,
+.debugAll:hover {
+  border-color: #bbb;
+  color: white;
+}
+
+.debugLight {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #888;
+}
+
+.debugMode[aria-pressed="true"] {
+  background: #F5F5F5;
+  border-color: #F5F5F5;
+  color: #222;
+}
+
+.debugMode[aria-pressed="true"] .debugLight {
+  background: #FF2D55;
+  box-shadow: none;
+}
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 54px;
+  resize: vertical;
+  padding: 5px 7px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #222;
+  background: white;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: #FF2D55;
+}
+
+.note {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #888;
+}

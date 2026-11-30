@@ -31,7 +31,7 @@ export function ReplacePopover({ viewMode }: { viewMode: ViewMode }) {
 }
 
 function Popover({ part, viewMode }: { part: Component; viewMode: ViewMode }) {
-  const { cancel, widen, fits, replaceWith } = useReplacePart();
+  const { cancel, widen, fits, replaceWith, step } = useReplacePart();
   const definitions = useMemo(() => ComponentRegistry.getInstance().listAll(), []);
   const definition = definitions.find((d) => d.type === part.type);
   const { values, similar } = useMemo(() => replacementsFor(part, definitions), [part, definitions]);
@@ -98,6 +98,16 @@ function Popover({ part, viewMode }: { part: Component; viewMode: ViewMode }) {
 
   // Keys pressed here are for the popover, not canvas shortcuts (R, Delete)
   const keep = (e: React.SyntheticEvent) => e.stopPropagation();
+  // Up and down step through the part's values, in place, and the popover stays to step again
+  const steps = Boolean(definition?.value && definition.shelf?.stock?.length);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    keep(e);
+    if (!steps || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    step(e.key === 'ArrowUp' ? 1 : -1);
+    setDraft('');
+    setInvalid(false);
+  };
   const tile = (item: ShelfItem, named: boolean) => (
     <ShelfTile key={item.key} item={item} onUsed={noop} named={named} onPick={pick}
       unfit={fits(item.definition) ? undefined : 'too few legs for the wires on this part'} />
@@ -106,7 +116,7 @@ function Popover({ part, viewMode }: { part: Component; viewMode: ViewMode }) {
   return (
     <div ref={box} className={styles.popover} role="dialog" aria-label={`Replace ${partTitle(part)}`}
       data-testid="replace-popover" tabIndex={-1} style={{ left, top, maxHeight: Math.max(120, room.bottom - MARGIN) }}
-      onKeyDown={keep} onKeyUp={keep} onDoubleClick={keep}>
+      onKeyDown={onKeyDown} onKeyUp={keep} onDoubleClick={keep}>
       <div className={styles.head}>
         <div className={styles.heading}>
           <div className={styles.kind}>Replace</div>
@@ -117,7 +127,7 @@ function Popover({ part, viewMode }: { part: Component; viewMode: ViewMode }) {
 
       {definition?.value && (
         <label className={styles.field}>
-          <span className={styles.label}>Any value</span>
+          <span className={styles.label}>Any value{steps && <span className={styles.keys} title="Up and down arrows: the next value up or down"> · ↑ ↓ to step</span>}</span>
           <input ref={field} className={`${styles.input} ${invalid ? styles.invalid : ''}`} type="text" value={draft}
             placeholder={`Type one: ${definition.value.example}`} spellCheck={false} autoComplete="off"
             aria-label={`New ${definition.value.label.toLowerCase()}`} aria-invalid={invalid}

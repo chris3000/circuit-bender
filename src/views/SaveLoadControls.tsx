@@ -65,7 +65,9 @@ const linkButtonStyle = {
 const errorStyle = { color: '#FF2D55', fontSize: 10, lineHeight: 1.4, padding: '0 12px 10px' };
 
 export function SaveLoadControls() {
-  const { circuit, markSaved } = useCircuit();
+  const { circuit, markSaved, editing } = useCircuit();
+  // A component's inside is kept as it is changed; the circuit is saved once back out of it
+  const inside = editing.length > 0;
   const replaceCircuit = useReplaceCircuit();
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -199,13 +201,13 @@ export function SaveLoadControls() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        if (saveOpen) return;
+        if (saveOpen || inside) return;
         openSavePrompt();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [saveOpen, openSavePrompt]);
+  }, [saveOpen, openSavePrompt, inside]);
 
   return (
     <>
@@ -213,8 +215,9 @@ export function SaveLoadControls() {
       <div ref={saveRef} style={{ position: 'relative' }}>
         <button
           onClick={openSavePrompt}
-          title="Save Circuit (Cmd+S)"
-          style={buttonStyle(saveOpen)}
+          disabled={inside}
+          title={inside ? 'A component is open: its changes are kept as you make them. Press Done to save the circuit.' : 'Save Circuit (Cmd+S)'}
+          style={{ ...buttonStyle(saveOpen), ...(inside ? { opacity: 0.4, cursor: 'default' } : {}) }}
         >
           <svg width="12" height="12" viewBox="0 0 12 12">
             <path

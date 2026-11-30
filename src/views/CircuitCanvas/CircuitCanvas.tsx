@@ -17,8 +17,9 @@ import { pointToPolylineDistance } from '@/utils/wiring';
 import { joinAtWire, rotateParts, spliceIntoWire, throughPins } from '@/utils/circuitEdits';
 import { isTextField } from '@/utils/keyboard';
 import type { Component, ComponentId, PinId, Position2D } from '@/types/circuit';
-import { useCircuitSync } from './useCircuitSync';
+import { useCircuitSync, type CircuitNodeData } from './useCircuitSync';
 import { nodeTypes } from './nodes';
+import { subcircuitIdOf } from '@/subcircuits/library';
 import { edgeTypes } from './edges';
 import { ConnectionLine } from './ConnectionLine';
 import { computeWireRoutes, WireRoutesContext, type WireRoutes } from './routing/useWireRoutes';
@@ -32,6 +33,7 @@ import { Inspector } from '@/views/Inspector/Inspector';
 import { EmptyState } from './EmptyState';
 import type { ActiveView } from '@/views/viewModes';
 import { BendTool, type Bend } from './BendTool';
+import { Lasso } from './Lasso';
 
 const DELETE_KEYS = ['Backspace', 'Delete'];
 
@@ -57,7 +59,7 @@ interface CircuitCanvasProps {
 function CircuitCanvasInner({
   viewMode, activeView, onSelectView, hidden = false, lights, onAddProbe, playing = false, onBend,
 }: CircuitCanvasProps) {
-  const { addComponent, editCircuit, selectedComponents, undo, redo, canUndo, canRedo, circuit } = useCircuit();
+  const { addComponent, editCircuit, selectedComponents, undo, redo, canUndo, canRedo, circuit, enterComponent } = useCircuit();
   const reactFlowInstance = useRef<ReactFlowInstance | null>(null);
   const flow = useStoreApi();
 
@@ -207,8 +209,12 @@ function CircuitCanvasInner({
 
   const { begin: beginReplace, cancel: cancelReplace, target: replacing } = useReplacePart();
   const onNodeDoubleClick = useCallback((_event: unknown, node: Node) => {
-    if (!bending && node.type !== 'junction') beginReplace(node.id as ComponentId);
-  }, [bending, beginReplace]);
+    if (bending || node.type === 'junction') return;
+    // A component the player made opens, to be worked on inside; any other part is offered for swapping
+    const sub = subcircuitIdOf((node.data as CircuitNodeData).component.type);
+    if (sub) enterComponent(sub);
+    else beginReplace(node.id as ComponentId);
+  }, [bending, beginReplace, enterComponent]);
   // Nothing is swapped on a canvas that is out of sight or being bent
   useEffect(() => {
     if ((hidden || bending) && replacing) cancelReplace();
@@ -271,9 +277,10 @@ function CircuitCanvasInner({
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if ((e.key === 'b' || e.key === 'B') && onBend) { e.preventDefault(); setBendMode((on) => !on); }
     else if ((e.key === 'r' || e.key === 'R') && selectedComponents.length > 0) {
-      // A quarter turn clockwise for everything selected, as one undo step
+      // A quarter turn for everything selected (clockwise, or anticlockwise with Shift), as one undo step
       e.preventDefault();
-      editCircuit((c) => rotateParts(c, selectedComponents, 90));
+      const by = e.shiftKey ? -90 : 90;
+      editCircuit((c) => rotateParts(c, selectedComponents, by));
     }
   }, [selectedComponents, editCircuit, onBend]);
 
@@ -372,6 +379,8 @@ function CircuitCanvasInner({
           maskColor={viewMode === 'schematic' ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.3)'}
         />
       </ReactFlow>
+      {/* Ctrl + drag on the empty canvas: a loop round what to select (Shift + drag is the box) */}
+      <Lasso surface={surface} routes={routes} enabled={!hidden && !bending} viewMode={viewMode} />
       </SpliceTargetContext.Provider>
       </WireRoutesContext.Provider>
     </div>

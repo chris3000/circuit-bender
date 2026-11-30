@@ -38,6 +38,8 @@ export function throughPins(definition: ComponentDefinition | undefined): [numbe
   if (definition.pins.length !== 2) return null;
   // The supply's legs are where the current comes from and goes back to, not a way through
   if (definition.pins.some((pin) => pin.type === 'power' || pin.type === 'ground')) return null;
+  // Nor are two outputs (a keyboard's CV and GATE): each is a source of its own
+  if (definition.pins.every((pin) => pin.type === 'output')) return null;
   return [0, 1];
 }
 
@@ -308,7 +310,12 @@ export function replacePart(
   if (part.type === definition.type) {
     const changed = Object.entries(parameters).some(([key, value]) => part.parameters[key] !== value);
     if (!changed) return { circuit, id: partId };
-    return { circuit: circuit.updateComponent(partId, { parameters: { ...part.parameters, ...parameters } }), id: partId };
+    const settings = { ...part.parameters, ...parameters };
+    if (!definition.orient) return { circuit: circuit.updateComponent(partId, { parameters: settings }), id: partId };
+    // Another kind of it (an output port for an input): turned as much as the kinds face differently
+    const turn = definition.orient(settings) - definition.orient({ ...definition.defaultParameters, ...part.parameters });
+    const rotation = ((((part.rotation || 0) + turn) % 360) + 360) % 360;
+    return { circuit: circuit.updateComponent(partId, { parameters: settings, rotation }), id: partId };
   }
 
   const mapping = pinMapping(circuit, part, definition);
@@ -318,6 +325,7 @@ export function replacePart(
     ...(newId ? { id: newId } : {}),
     rotation: part.rotation,
     ...(part.label ? { label: part.label } : {}),
+    ...(part.debug ? { debug: part.debug } : {}),
   };
   const moved = (end: End): End => {
     if (end.componentId !== partId) return end;

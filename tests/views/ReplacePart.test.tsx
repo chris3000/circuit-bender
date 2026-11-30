@@ -10,8 +10,9 @@ import { ComponentRegistry } from '@/components/registry/ComponentRegistry';
 import { Circuit } from '@/models/Circuit';
 import { theLoop } from '@/classes/theLoop';
 import { classCircuit } from '@/classes';
-import { place } from '@/examples/circuits';
-import type { Component } from '@/types/circuit';
+import { connect, place } from '@/examples/circuits';
+import { createComponentFromDefinition } from '@/utils/componentFactory';
+import type { Component, ComponentId } from '@/types/circuit';
 import { ComponentDrawer } from '@/views/ComponentDrawer/ComponentDrawer';
 import { Inspector } from '@/views/Inspector/Inspector';
 import { ReplacePartProvider, useReplacePart, type ReplacePart } from '@/views/ReplacePart/ReplacePartContext';
@@ -106,6 +107,53 @@ describe('the list beside a part', () => {
     expect(state.canUndo).toBe(false);
   });
 
+  it('steps to the next value up or down with the arrows, staying open to step again, one undo step a press', () => {
+    const { resistor } = setUp();
+    act(() => replace.begin(resistor.id));
+    const box = screen.getByLabelText('New resistance');
+    const ohms = () => state.circuit.getComponent(resistor.id)!.parameters;
+    fireEvent.keyDown(box, { key: 'ArrowUp' });
+    expect(ohms()).toMatchObject({ resistance: 560, value: '560Ω' });
+    fireEvent.keyDown(box, { key: 'ArrowUp' });
+    expect(ohms().resistance).toBe(680);
+    expect(screen.getByTestId('replace-what')).toHaveTextContent('Resistor 680Ω');
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowDown' });
+    expect(ohms().resistance).toBe(390);
+    expect(popover()).not.toBeNull();
+    // Still the same part, wires and all
+    expect(state.circuit.getConnections().filter((c) => c.from.componentId === resistor.id || c.to.componentId === resistor.id)).toHaveLength(2);
+    act(() => state.undo());
+    expect(ohms().resistance).toBe(470);
+  });
+
+  it('steps a capacitor and a potentiometer through theirs, keeping the knob where it was, and stops at the end of the stock', () => {
+    const cap = place('capacitor', 100, 100, { parameters: { capacitance: 100e-9, value: '100nF' } });
+    const knob = place('potentiometer', 300, 100, { parameters: { maxResistance: 10e3, value: '10kΩ', position: 0.3 } });
+    const big = place('resistor', 500, 100, { parameters: { resistance: 10e6, value: '10MΩ' } });
+    setUp(new Circuit('Test').addComponent(cap).addComponent(knob).addComponent(big));
+    act(() => replace.begin(cap.id));
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowUp' });
+    expect(state.circuit.getComponent(cap.id)!.parameters.capacitance).toBeCloseTo(150e-9, 15);
+    act(() => replace.begin(knob.id));
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowDown' });
+    expect(state.circuit.getComponent(knob.id)!.parameters).toMatchObject({ maxResistance: 5e3, position: 0.3 });
+    act(() => replace.begin(big.id));
+    const before = state.circuit;
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowUp' });
+    expect(state.circuit).toBe(before);
+  });
+
+  it('leaves a part that comes in no values alone', () => {
+    const chip = place('cd40106', 100, 100);
+    setUp(new Circuit('Test').addComponent(chip));
+    act(() => replace.begin(chip.id));
+    const before = state.circuit;
+    fireEvent.keyDown(screen.getByTestId('replace-popover'), { key: 'ArrowUp' });
+    expect(state.circuit).toBe(before);
+  });
+
   it('has the box for typing a value ready, so double-click, type, Enter changes it', () => {
     const { resistor } = setUp();
     act(() => replace.begin(resistor.id));
@@ -132,6 +180,24 @@ describe('the list beside a part', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(popover()).not.toBeNull();
+  });
+
+  it('swaps a port for another kind of port, turned to face the inside', () => {
+    const { resistor } = setUp();
+    const port = { ...createComponentFromDefinition(ComponentRegistry.getInstance().get('port')!, { x: 400, y: 0 }, { side: 1 }), id: 'p_out' as ComponentId };
+    act(() => state.addComponent(port));
+    act(() => state.addConnection(connect(port, 0, resistor, 0)));
+    act(() => replace.begin(port.id));
+    expect(screen.getByTestId('replace-what')).toHaveTextContent('Output port');
+    expect(within(screen.getByTestId('replace-similar')).getAllByRole('button').map((e) => e.getAttribute('aria-label')))
+      .toEqual(['Input port', 'Power port']);
+    fireEvent.click(inPopover('port#power'));
+    expect(popover()).toBeNull();
+    const now = state.circuit.getComponent(port.id)!;
+    expect([now.parameters.side, now.rotation]).toEqual([2, 90]);
+    expect(wired('port.P', 'resistor.1')).toBe(true);
+    act(() => state.undo());
+    expect(state.circuit.getComponent(port.id)!.parameters.side).toBe(1);
   });
 
   it('puts a like part in its place with its wires, selected, as one undo step', () => {

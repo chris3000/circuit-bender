@@ -9,6 +9,9 @@ import { KNOB_MIN_ANGLE, KNOB_SWEEP, knobPositionAt } from '@/components/art/kno
 import { MAX_PART_NAME_LENGTH } from '@/utils/partNames';
 import type { ComponentParameters } from '@/types/circuit';
 import type { CoverItem } from './coverLayout';
+import { keysDrawing, octaveText, soundingKey, type KeyColours } from '@/components/art/partArt';
+import { HIGHEST_OCTAVE, keyAt, keysReach, LOWEST_OCTAVE, noteName, octaveOf } from '@/utils/keyboardKeys';
+import { useKeyboardPlayer } from '@/views/Keyboard/KeyboardPlayer';
 import { FONT, hexagon, INK, INK_DIM, METAL, METAL_DARK, METAL_LIGHT, PINK } from './PanelArt';
 import styles from './Cover.module.css';
 
@@ -309,6 +312,120 @@ export function TouchPad({ item, onRename, onChange }: ControlProps & { onChange
         title={`${item.name}: press and hold. Higher up is a firmer touch.`}
         style={{ top: ROW_CENTRE, width: PAD.width + 8, height: PAD.height + 8 }}
         onPointerDown={(e) => follow(e, pressure)} {...keys(KEY_TOUCH)} />
+    </Cell>
+  );
+}
+
+// --- Keys ---
+
+/** The keys, and the octave switch's panel to their left, in the one case. */
+const KEYS = { width: 334, height: 110, centre: 70, panel: 56 };
+const CASE_LEFT = -(KEYS.width + KEYS.panel + 20) / 2;
+const KEYS_LEFT = CASE_LEFT + 10 + KEYS.panel;
+const PANEL_X = CASE_LEFT + 10 + KEYS.panel / 2;
+/** The octave switch's buttons, up above down, and how big they are. */
+const OCTAVE_BUTTONS = { up: -20, down: 34, width: 34, height: 20 };
+const COVER_KEYS: KeyColours = { white: '#F6F4EE', black: '#1C1C1C', line: '#9A9A96', pressed: PINK };
+
+/**
+ * Two octaves of keys, played with the pointer: press one, or slide along
+ * them. The octave switch beside them moves every key up or down by octaves.
+ */
+export function Keys({ item, onRename, onChange }: ControlProps & { onChange: SetParameters }) {
+  const player = useKeyboardPlayer();
+  const id = item.component.id as string;
+  const sounding = soundingKey(item.component.parameters);
+  const octave = octaveOf(item.component.parameters.octave);
+  const playing = useRef(false);
+  useEffect(() => () => { if (playing.current) player.release(id, undefined, 'pointer'); }, [id, player]);
+
+  const press = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const target = e.currentTarget;
+    const keyUnder = (clientX: number, clientY: number) => {
+      const rect = target.getBoundingClientRect();
+      // The panel is scaled to fit: the keys are as wide as they are drawn
+      const scale = rect.width / KEYS.width;
+      return keyAt((clientX - rect.left) / scale, (clientY - rect.top) / scale, KEYS.width, KEYS.height);
+    };
+    let key = keyUnder(e.clientX, e.clientY);
+    if (key === null) return;
+    playing.current = true;
+    player.press(id, key, 'pointer');
+    const onMove = (move: PointerEvent) => {
+      const next = keyUnder(move.clientX, move.clientY);
+      if (next === null || next === key) return;
+      player.release(id, key!, 'pointer');
+      player.press(id, next, 'pointer');
+      key = next;
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      playing.current = false;
+      player.release(id, undefined, 'pointer');
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const top = -KEYS.height / 2;
+  const caseWidth = KEYS.width + KEYS.panel + 20;
+  const shift = (step: -1 | 1) => {
+    const next = octave + step;
+    return { live: next >= LOWEST_OCTAVE && next <= HIGHEST_OCTAVE, next };
+  };
+  const octaveButton = (step: -1 | 1) => {
+    const y = step > 0 ? OCTAVE_BUTTONS.up : OCTAVE_BUTTONS.down;
+    const { width, height } = OCTAVE_BUTTONS;
+    return (
+      <g key={step} opacity={shift(step).live ? 1 : 0.35}>
+        <rect x={PANEL_X - width / 2 + 1} y={y - height / 2 + 2} width={width} height={height} rx="4" fill="#000" opacity="0.4" />
+        <rect x={PANEL_X - width / 2} y={y - height / 2} width={width} height={height} rx="4" fill="#2C2C2C" stroke="#555" strokeWidth="1" />
+        <path d={step > 0 ? `M ${PANEL_X - 5} ${y + 3} L ${PANEL_X} ${y - 3} L ${PANEL_X + 5} ${y + 3} Z` : `M ${PANEL_X - 5} ${y - 3} L ${PANEL_X} ${y + 3} L ${PANEL_X + 5} ${y - 3} Z`}
+          fill={METAL_LIGHT} />
+      </g>
+    );
+  };
+  const octaveTarget = (step: -1 | 1) => {
+    const { live, next } = shift(step);
+    const words = step > 0 ? 'Octave up' : 'Octave down';
+    return (
+      <button key={step} type="button" data-testid={step > 0 ? 'cover-octave-up' : 'cover-octave-down'} aria-label={`${item.name}: ${words}`}
+        disabled={!live} title={live ? `${words}: the keys play ${keysReach(next)}` : `The keys play ${keysReach(octave)}: as ${step > 0 ? 'high' : 'low'} as they go`}
+        onClick={() => onChange(item, { ...item.component.parameters, octave: next })}
+        style={{
+          position: 'absolute', left: item.width / 2 + PANEL_X - OCTAVE_BUTTONS.width / 2,
+          top: KEYS.centre + (step > 0 ? OCTAVE_BUTTONS.up : OCTAVE_BUTTONS.down) - OCTAVE_BUTTONS.height / 2,
+          width: OCTAVE_BUTTONS.width, height: OCTAVE_BUTTONS.height, padding: 0, border: 'none', borderRadius: 4,
+          background: 'transparent', cursor: live ? 'pointer' : 'default',
+        }} />
+    );
+  };
+  return (
+    <Cell item={item} onRename={onRename} readout={sounding === null ? undefined : noteName(sounding, octave)}>
+      <Art item={item} centre={KEYS.centre}>
+        <rect x={CASE_LEFT + 2} y={top - 12 + 3} width={caseWidth} height={KEYS.height + 22} rx="8" fill="#000" opacity="0.35" />
+        <rect x={CASE_LEFT} y={top - 12} width={caseWidth} height={KEYS.height + 22} rx="8" fill="#1A1A1A" stroke="#4A4A4A" strokeWidth="1" />
+        <rect x={CASE_LEFT + 4} y={top - 9} width={caseWidth - 8} height="2.4" rx="1.2" fill="#fff" opacity="0.12" />
+        <text x={PANEL_X} y={-40} textAnchor="middle" {...SMALL_PRINT} fontSize={7.5} letterSpacing={1}>OCTAVE</text>
+        {octaveButton(1)}
+        <text x={PANEL_X} y={12} textAnchor="middle" fontFamily={FONT} fontSize={15} fontWeight={700}
+          fill={octave === 0 ? INK : PINK} data-testid="cover-octave">{octaveText(octave).replace('OCT ', '')}</text>
+        {octaveButton(-1)}
+        {keysDrawing(KEYS_LEFT, top, KEYS.width, KEYS.height, COVER_KEYS, sounding, 1)}
+      </Art>
+      {octaveTarget(1)}
+      {octaveTarget(-1)}
+      <div data-testid="cover-keys-play" data-sounding={sounding ?? ''} aria-label={item.name} role="group"
+        title={`${item.name}: press a key, or slide along them. They play ${keysReach(octave)}`} onPointerDown={press}
+        style={{
+          position: 'absolute', left: item.width / 2 + KEYS_LEFT, top: KEYS.centre - KEYS.height / 2,
+          width: KEYS.width, height: KEYS.height, cursor: 'pointer', touchAction: 'none',
+        }} />
     </Cell>
   );
 }

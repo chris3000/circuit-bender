@@ -1,4 +1,5 @@
 import { ModelRegistry } from './ModelRegistry';
+import { JoinModel, SUBCIRCUIT_OUTLINE } from './JoinModel';
 import { ResistorModel } from './ResistorModel';
 import { CapacitorModel } from './CapacitorModel';
 import { PotentiometerModel } from './PotentiometerModel';
@@ -13,6 +14,7 @@ import { JFETModel, JFET_2N5457_PARAMS } from './JFETModel';
 import { CmosInverterModel } from './CmosInverterModel';
 import { OtaModel } from './OtaModel';
 import { SignalSourceModel } from './SignalSourceModel';
+import { KeyboardModel } from './KeyboardModel';
 import { PiezoModel } from './PiezoModel';
 import { OptoCouplerModel } from './OptoCouplerModel';
 import { SchmittTriggerModel } from './SchmittTriggerModel';
@@ -44,6 +46,9 @@ export function createStandardModels(): ModelRegistry {
   models.register('cd40106', () => new SchmittTriggerModel());
   models.register('switch', () => new SwitchModel());
   models.register('junction', () => new JunctionModel());
+  // A component's ports, and the outline a component leaves in the circuit it is used in (`subcircuits/expand.ts`)
+  models.register('port', () => new JoinModel('port'));
+  models.register(SUBCIRCUIT_OUTLINE, () => new JoinModel(SUBCIRCUIT_OUTLINE));
   // A push button is a switch that springs back; the springing is the player's finger
   models.register('pushbutton', () => new SwitchModel());
   models.register('cd4093', () => new NandSchmittModel());
@@ -56,6 +61,7 @@ export function createStandardModels(): ModelRegistry {
   models.register('speaker', () => new SpeakerModel());
   // The parts the two books' circuits are made of (Collins, Handmade Electronic Music; Wilson, Make: Analog Synthesizers)
   models.register('audio-input', () => new SignalSourceModel());
+  models.register('keyboard', () => new KeyboardModel());
   models.register('cd4049', () => new CmosInverterModel());
   models.register('cd4013', () => new DFlipFlopModel());
   models.register('lm324', () => new MultiOpAmpModel('lm324', OPAMP_LM324_PARAMS, 4));

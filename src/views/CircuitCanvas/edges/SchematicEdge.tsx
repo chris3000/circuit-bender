@@ -8,6 +8,7 @@ import { joinAtWire } from '@/utils/circuitEdits';
 import type { ConnectionId } from '@/types/circuit';
 import { useWireRoute } from '../routing/useWireRoutes';
 import { useIsSpliceTarget } from './spliceTarget';
+import { debugStroke } from './wireUtils';
 
 // Shared hovered net state — when one wire is hovered, all wires sharing
 // an endpoint highlight. Simple module-level state since edges are all in
@@ -106,7 +107,7 @@ export const SchematicEdge = memo(function SchematicEdge({
         <path d={pathData} fill="none" stroke="#FF2D55" strokeOpacity={0.35} strokeWidth={strokeW + (taking ? 10 : 6)} strokeLinecap="round"
           data-testid={taking ? 'splice-target' : undefined} />
       )}
-      <path id={id} d={pathData} fill="none" stroke={strokeColor} strokeWidth={strokeW} strokeLinecap="round" />
+      <path id={id} d={pathData} fill="none" stroke={strokeColor} strokeWidth={strokeW} strokeLinecap="round" {...debugStroke(data?.debug)} />
       {/* A dot where wires join, so a junction cannot be mistaken for a crossing */}
       {route?.dots.map((dot) => (
         <circle key={`${dot.x},${dot.y}`} cx={dot.x} cy={dot.y} r={strokeW + 1.5} fill={strokeColor} />

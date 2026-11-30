@@ -5,6 +5,8 @@ import { PartPicture } from '@/views/ComponentDrawer/ShelfTile';
 import { ASKS_ABOUT_PART } from './asks';
 import { ExampleDrawing } from './ExampleDrawing';
 import { usePartExamples } from './PartExamplesContext';
+import { useCircuit } from '@/context/CircuitContext';
+import { duplicateSubcircuit, getSubcircuit, setSubcircuitRemoved, subcircuitIdOf, useLibraryVersion } from '@/subcircuits/library';
 import styles from './PartExamples.module.css';
 
 
@@ -66,7 +68,7 @@ export function PartCard() {
       <div className={styles.head}>
         <span className={styles.picture}><PartPicture definition={definition} parameters={all} /></span>
         <div className={styles.heading}>
-          <div className={styles.kind}>What it does</div>
+          <div className={styles.kind}>{subcircuitIdOf(definition.type) ? 'Your component' : 'What it does'}</div>
           <div className={styles.title} data-testid="part-card-title">{title}</div>
         </div>
         <button className={styles.close} aria-label="Close" title="Close (Esc)" onClick={dismiss}>&times;</button>
@@ -85,7 +87,40 @@ export function PartCard() {
           </button>
         </>
       )}
+      {subcircuitIdOf(definition.type) && <MadeComponent id={subcircuitIdOf(definition.type)!} onDone={dismiss} />}
     </div>
+  );
+}
+
+/** For a component the player made, in place of an example: what is inside it, and what can be done with it. */
+function MadeComponent({ id, onDone }: { id: string; onDone: () => void }) {
+  const { enterComponent } = useCircuit();
+  useLibraryVersion();
+  const sub = getSubcircuit(id);
+  const inside = useMemo(() => sub?.components.map((part) => ({ ...part, state: { voltages: new Map(), currents: new Map() } })) ?? [], [sub]);
+  if (!sub) return null;
+  return (
+    <>
+      <div className={styles.label}>Inside</div>
+      <div className={styles.drawing}>
+        <ExampleDrawing components={inside} connections={sub.connections} />
+      </div>
+      <p className={styles.text}>Drag it onto the canvas to use it. Changing it changes every one of it, in every circuit.</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button className={styles.open} data-testid="part-card-edit" onClick={() => { enterComponent(id); onDone(); }}
+          title="Open it on the canvas to change what is inside">
+          Open it
+        </button>
+        <button className={styles.open} data-testid="part-card-duplicate" onClick={() => duplicateSubcircuit(id)}
+          title="A copy of it, to change without changing this one">
+          Duplicate
+        </button>
+        <button className={styles.open} data-testid="part-card-remove" onClick={() => { setSubcircuitRemoved(id, true); onDone(); }}
+          title="Take it off your shelf. Circuits that use it keep it">
+          Take off the shelf
+        </button>
+      </div>
+    </>
   );
 }
 

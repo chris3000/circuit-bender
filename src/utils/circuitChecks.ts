@@ -1,10 +1,14 @@
 import type { Circuit } from '@/models/Circuit';
+import { expandCircuit } from '@/subcircuits/expand';
+import { withoutDisabledParts } from '@/subcircuits/debug';
 
 /**
  * Reasons a circuit will be silent that are worth telling someone who has
- * just pressed play. Plain sentences, most important first.
+ * just pressed play. Plain sentences, most important first. What is inside
+ * the components the player made counts (a supply in one is a supply).
  */
-export function playbackWarnings(circuit: Circuit): string[] {
+export function playbackWarnings(shown: Circuit): string[] {
+  const circuit = expandCircuit(withoutDisabledParts(shown));
   const components = circuit.getComponents();
   if (components.length === 0) return ['Nothing to play yet. Add some parts or load an example.'];
 

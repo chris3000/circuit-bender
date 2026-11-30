@@ -1,6 +1,9 @@
-import React, { createContext, useContext, useCallback, useMemo, useReducer } from 'react';
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useReducer } from 'react';
 import { Circuit } from '@/models/Circuit';
 import { wireNets } from '@/utils/wireColors';
+import { fitsInside, getSubcircuit, subscribeLibrary, updateSubcircuit } from '@/subcircuits/library';
+import { refreshInstances } from '@/subcircuits/instances';
+import { markAdded } from '@/subcircuits/debug';
 import type {
   Component,
   Connection,
@@ -64,9 +67,33 @@ interface CircuitContextType {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /**
+   * The components whose inside is open, outermost first: empty while the
+   * circuit itself is on the canvas. What is on the canvas is then the inside
+   * of the last one, with an undo history of its own, and every change to it
+   * is written to the component at once, so every instance follows.
+   */
+  editing: string[];
+  /** Open a component's inside on the canvas. */
+  enterComponent: (id: string) => void;
+  /** Go back out to the circuit the component is used in. */
+  leaveComponent: () => void;
+  /** The circuit being worked on, whatever component is open: what is saved and kept. */
+  project: { circuit: Circuit; dirty: boolean };
 }
 
 const CircuitContext = createContext<CircuitContextType | undefined>(undefined);
+
+/** A circuit set aside while a component inside it is open, with everything that goes with it. */
+interface Frame {
+  circuit: Circuit;
+  cleanCircuit: Circuit | null;
+  undoStack: Circuit[];
+  redoStack: Circuit[];
+  selectedComponents: ComponentId[];
+  selectedConnections: ConnectionId[];
+  editing: string | null;
+}
 
 interface CircuitState {
   circuit: Circuit;
@@ -78,6 +105,10 @@ interface CircuitState {
   selectedConnections: ConnectionId[];
   /** The last change to the circuit was a control being worked: an edit that is not an undo step. */
   adjusting?: boolean;
+  /** The circuits outside the component that is open, outermost first. */
+  frames: Frame[];
+  /** The component whose inside is on the canvas, if one is. */
+  editing: string | null;
 }
 
 type CircuitAction =
@@ -96,7 +127,11 @@ type CircuitAction =
   | { type: 'SET_SELECTION'; components: ComponentId[]; connections: ConnectionId[] }
   | { type: 'CLEAR_SELECTION' }
   | { type: 'UNDO' }
-  | { type: 'REDO' };
+  | { type: 'REDO' }
+  | { type: 'ENTER'; id: string; circuit: Circuit }
+  | { type: 'LEAVE' }
+  /** A component changed: bring the instances on the canvas up to date. */
+  | { type: 'REFRESH' };
 
 function pushUndoStack(undoStack: Circuit[], current: Circuit): Circuit[] {
   const next = [...undoStack, current];
@@ -110,8 +145,36 @@ function sameIds(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
+/** Every component that is open, outermost first. */
+function openComponents(state: CircuitState): string[] {
+  return [...state.frames.map((f) => f.editing), state.editing].filter((id): id is string => id !== null);
+}
+
+/** Whether nothing in the circuit is a component that contains one of those open (which would put it inside itself). */
+function noLoops(circuit: Circuit, open: string[]): boolean {
+  return open.length === 0 || circuit.getComponents().every((c) => fitsInside(c.type, open));
+}
+
+/** The edits that can add parts. */
+const ADDING = new Set<CircuitAction['type']>(['ADD_COMPONENT', 'ADD_PARTS', 'EDIT']);
+
 function circuitReducer(state: CircuitState, action: CircuitAction): CircuitState {
-  const next = reduce(state, action);
+  let next = reduce(state, action);
+  // A part added to a component in debug mode is a debug part
+  if (ADDING.has(action.type) && next.circuit !== state.circuit && next.editing && getSubcircuit(next.editing)?.debugMode) {
+    next = { ...next, circuit: markAdded(state.circuit, next.circuit) };
+  }
+  if (next.circuit !== state.circuit || action.type === 'REFRESH') {
+    // An edit that would put a component inside itself does not happen
+    const arrived = action.type === 'LOAD_CIRCUIT' || action.type === 'ENTER' || action.type === 'LEAVE';
+    if (!arrived && !noLoops(next.circuit, openComponents(next))) return state;
+    // Instances always have their components' legs, whatever circuit comes back (an undo, a load)
+    const refreshed = refreshInstances(next.circuit);
+    if (refreshed !== next.circuit) {
+      const clean = (action.type === 'LOAD_CIRCUIT' || action.type === 'ENTER') && next.cleanCircuit === next.circuit;
+      next = { ...next, circuit: refreshed, cleanCircuit: clean ? refreshed : next.cleanCircuit };
+    }
+  }
   if (next.circuit === state.circuit) return next;
   const adjusting = action.type === 'UPDATE_COMPONENT' && !action.record;
   return Boolean(next.adjusting) === adjusting ? next : { ...next, adjusting };
@@ -228,13 +291,41 @@ function reduce(state: CircuitState, action: CircuitAction): CircuitState {
       };
     }
     case 'LOAD_CIRCUIT':
+      // Whatever component was open is left: its changes are already in it
       return {
         ...state,
         circuit: action.circuit,
         cleanCircuit: action.dirty ? null : action.circuit,
         undoStack: [],
         redoStack: [],
+        frames: [],
+        editing: null,
       };
+    case 'ENTER': {
+      if (openComponents(state).includes(action.id)) return state;
+      const frame: Frame = {
+        circuit: state.circuit, cleanCircuit: state.cleanCircuit, undoStack: state.undoStack, redoStack: state.redoStack,
+        selectedComponents: state.selectedComponents, selectedConnections: state.selectedConnections, editing: state.editing,
+      };
+      return {
+        ...state,
+        frames: [...state.frames, frame],
+        editing: action.id,
+        circuit: action.circuit,
+        cleanCircuit: action.circuit,
+        undoStack: [],
+        redoStack: [],
+        selectedComponents: [],
+        selectedConnections: [],
+      };
+    }
+    case 'LEAVE': {
+      const frame = state.frames[state.frames.length - 1];
+      if (!frame) return state;
+      return { ...state, ...frame, frames: state.frames.slice(0, -1) };
+    }
+    case 'REFRESH':
+      return state;
     case 'MARK_SAVED': {
       // Saving can rename the circuit. The history keeps its steps, under the new name
       const name = action.circuit.name;
@@ -270,7 +361,8 @@ export interface InitialCircuit {
 }
 
 function createInitialState(initial?: InitialCircuit | null): CircuitState {
-  const circuit = initial?.circuit ?? new Circuit('Untitled Circuit');
+  // Instances with the legs their components have now (the work restored may be older than a change to one)
+  const circuit = refreshInstances(initial?.circuit ?? new Circuit('Untitled Circuit'));
   return {
     circuit,
     cleanCircuit: initial?.dirty ? null : circuit,
@@ -278,11 +370,52 @@ function createInitialState(initial?: InitialCircuit | null): CircuitState {
     redoStack: [],
     selectedComponents: [],
     selectedConnections: [],
+    frames: [],
+    editing: null,
   };
+}
+
+/** The inside of a component as a circuit on the canvas. */
+function insideOf(id: string): Circuit | null {
+  const sub = getSubcircuit(id);
+  if (!sub) return null;
+  const now = new Date().toISOString();
+  return Circuit.fromJSON({
+    id: `inside_${id}`,
+    name: sub.name,
+    components: sub.components.map((part) => [part.id, { ...part, state: { voltages: new Map(), currents: new Map() } }]),
+    connections: sub.connections,
+    metadata: { created: sub.created ?? now, modified: sub.modified ?? now, componentLibraryVersion: '1.0' },
+  });
 }
 
 export function CircuitProvider({ children, initial }: { children: React.ReactNode; initial?: InitialCircuit | null }) {
   const [state, dispatch] = useReducer(circuitReducer, initial, createInitialState);
+
+  // A component changed (here or by its name or description): its instances follow
+  useEffect(() => subscribeLibrary(() => dispatch({ type: 'REFRESH' })), []);
+
+  // While a component is open, what is on the canvas is its inside: every change goes straight into it
+  useEffect(() => {
+    if (!state.editing) return;
+    updateSubcircuit(state.editing, {
+      components: state.circuit.getComponents().map((part) => {
+        const { state: _state, ...kept } = part;
+        void _state;
+        return kept;
+      }),
+      connections: state.circuit.getConnections(),
+    });
+  }, [state.circuit, state.editing]);
+
+  const enterComponent = useCallback((id: string) => {
+    const circuit = insideOf(id);
+    if (circuit) dispatch({ type: 'ENTER', id, circuit });
+  }, []);
+
+  const leaveComponent = useCallback(() => {
+    dispatch({ type: 'LEAVE' });
+  }, []);
 
   const addComponent = useCallback((component: Component) => {
     dispatch({ type: 'ADD_COMPONENT', component });
@@ -354,6 +487,9 @@ export function CircuitProvider({ children, initial }: { children: React.ReactNo
     dispatch({ type: 'CLEAR_SELECTION' });
   }, []);
 
+  const root = state.frames[0] ?? state;
+  const projectDirty = root.circuit !== root.cleanCircuit;
+  const editing = useMemo(() => openComponents(state), [state]);
   const value = useMemo<CircuitContextType>(() => ({
     circuit: state.circuit,
     addComponent,
@@ -367,7 +503,8 @@ export function CircuitProvider({ children, initial }: { children: React.ReactNo
     updateConnection,
     setWireColor,
     loadCircuit,
-    isDirty: state.circuit !== state.cleanCircuit,
+    // Whether the circuit being worked on needs saving: a component's inside is always kept
+    isDirty: projectDirty,
     adjusting: Boolean(state.adjusting),
     markSaved,
     selectedComponents: state.selectedComponents,
@@ -378,11 +515,22 @@ export function CircuitProvider({ children, initial }: { children: React.ReactNo
     redo,
     canUndo: state.undoStack.length > 0,
     canRedo: state.redoStack.length > 0,
-  }), [state, addComponent, removeComponent, updateComponent, moveComponents, addParts, editCircuit, addConnection, removeConnection, updateConnection, setWireColor, loadCircuit, markSaved, setSelection, clearSelection, undo, redo]);
+    editing,
+    enterComponent,
+    leaveComponent,
+    project: { circuit: root.circuit, dirty: projectDirty },
+  }), [state, root, projectDirty, editing, enterComponent, leaveComponent, addComponent, removeComponent, updateComponent, moveComponents, addParts, editCircuit, addConnection, removeConnection, updateConnection, setWireColor, loadCircuit, markSaved, setSelection, clearSelection, undo, redo]);
 
   return (
     <CircuitContext.Provider value={value}>{children}</CircuitContext.Provider>
   );
+}
+
+const NONE_OPEN: string[] = [];
+
+/** The components whose inside is open (none outside a circuit's provider, as on a shelf drawn by itself). */
+export function useOpenComponents(): string[] {
+  return useContext(CircuitContext)?.editing ?? NONE_OPEN;
 }
 
 export function useCircuit(): CircuitContextType {

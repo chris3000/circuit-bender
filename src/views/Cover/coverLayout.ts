@@ -35,6 +35,8 @@ export interface CoverLayout {
   items: CoverItem[];
   /** Where the rows of knobs end and the row of switches and outputs begins (for the dividing line). */
   divider: number | null;
+  /** Where the keyboards begin, below everything else (for a second line). */
+  keysDivider: number | null;
   /** Where the switches end and the outputs begin in a shared row. */
   split: { x: number; top: number; bottom: number } | null;
 }
@@ -58,6 +60,8 @@ export const PANEL = {
   pilot: 84,
   jack: 112,
   speaker: 112,
+  /** A keyboard: a row of its own, below everything else. */
+  keys: { width: 440, height: 170 },
 } as const;
 
 /** Width of one engraved character of a name. */
@@ -66,7 +70,7 @@ const NAME_PADDING = 14;
 
 /** Inputs that sit in the lower row, in the order they sit, left to right. Knobs have the rows above. */
 const HAND_ORDER: CoverControl[] = ['toggle', 'button', 'pad'];
-const INPUTS: CoverControl[] = ['knob', ...HAND_ORDER];
+const INPUTS: CoverControl[] = ['knob', ...HAND_ORDER, 'keys'];
 /** Outputs in the order they sit, left to right. */
 const OUTPUT_ORDER: CoverControl[] = ['lamp', 'pilot', 'jack', 'speaker'];
 
@@ -75,7 +79,7 @@ export function isCoverInput(control: CoverControl): boolean {
 }
 
 function baseWidth(control: CoverControl): number {
-  return control === 'knob' ? PANEL.knob.width : PANEL[control];
+  return control === 'knob' || control === 'keys' ? PANEL[control].width : PANEL[control];
 }
 
 type Lookup = (type: string) => ComponentDefinition | undefined;
@@ -139,6 +143,7 @@ export function coverLayout(components: Component[], lookup: Lookup = fromRegist
     return [...all.filter((e) => !e.cover.fixedName), ...all.filter((e) => e.cover.fixedName)];
   };
   const knobs = ofKind('knob');
+  const keyboards = ofKind('keys');
   const toggles = HAND_ORDER.flatMap(ofKind);
   const outputs = OUTPUT_ORDER.flatMap(ofKind);
 
@@ -156,6 +161,7 @@ export function coverLayout(components: Component[], lookup: Lookup = fromRegist
     PANEL.minContent,
     ...knobRows.map(total),
     ...lowerRows.map((row) => total(row.left) + total(row.right) + (row.left.length && row.right.length ? PANEL.gap : 0)),
+    ...keyboards.map((k) => k.width),
   );
   const left = PANEL.cheek + PANEL.margin;
   const items: CoverItem[] = [];
@@ -187,6 +193,13 @@ export function coverLayout(components: Component[], lookup: Lookup = fromRegist
     for (const entry of row.right) { place(entry, x, y, PANEL.row); x += entry.width; }
     y += PANEL.row;
   }
+  // Keyboards along the bottom, one to a row, in the middle
+  const keysTop = y;
+  for (const entry of keyboards) {
+    place(entry, left + (content - entry.width) / 2, y, PANEL.keys.height);
+    y += PANEL.keys.height;
+  }
+  const keysDivider = keyboards.length > 0 && keysTop > PANEL.header ? keysTop : null;
   // A cover with nothing on it still has room for saying so
   if (items.length === 0) y += PANEL.row;
 
@@ -195,6 +208,6 @@ export function coverLayout(components: Component[], lookup: Lookup = fromRegist
   return {
     width, height,
     face: { left: PANEL.cheek, right: width - PANEL.cheek, top: 0, bottom: height },
-    items, divider, split,
+    items, divider, keysDivider, split,
   };
 }

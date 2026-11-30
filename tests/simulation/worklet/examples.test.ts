@@ -7,6 +7,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { ComponentRegistry } from '@/components/registry/ComponentRegistry';
 import { exampleCircuits } from '@/examples/circuits';
+import { exampleToCircuit } from '@/examples/load';
+import { serializeCircuit } from '@/utils/serializeCircuit';
 import { MNASolver } from '@/simulation/solver/MNASolver';
 import { createStandardModels } from '@/simulation/models/standardModels';
 import type { DiodeModel } from '@/simulation/models/DiodeModel';
@@ -16,27 +18,16 @@ import { ALL_PARTS } from '../../views/allParts';
 const SR = 48000;
 const DT = 1 / SR;
 
-/** Build an example and hand it to the solver exactly as App.tsx serializes it. */
+/** Build an example and hand it to the solver exactly as App.tsx serializes it (components it uses opened up). */
 function load(name: string) {
   const example = exampleCircuits.find(e => e.name === name);
   if (!example) throw new Error(`No example named "${name}"`);
-  const { components, connections } = example.build();
+  const circuit = exampleToCircuit(example);
+  const { components, connections } = serializeCircuit(circuit);
   // The same models the worklet has
   const solver = new MNASolver(createStandardModels());
-  solver.loadCircuit(
-    components.map(c => ({
-      id: c.id,
-      type: c.type,
-      pins: c.pins.map(p => ({ id: p.id, label: p.label, type: p.type })),
-      parameters: { ...c.parameters },
-    })),
-    connections.map(c => ({
-      id: c.id,
-      from: { componentId: c.from.componentId, pinId: c.from.pinId },
-      to: { componentId: c.to.componentId, pinId: c.to.pinId },
-    })),
-  );
-  return { solver, components };
+  solver.loadCircuit(components, connections);
+  return { solver, components: circuit.getComponents() };
 }
 
 function render(solver: MNASolver, seconds: number, settle = 0.25): Float64Array {
@@ -161,6 +152,16 @@ describe('example switches', () => {
   it('Simple Oscillator: SOUND off is silence', () => {
     expect(peakOf(render(load('Simple Oscillator').solver, 0.25))).toBeGreaterThan(0.3);
     expect(peakOf(render(flipped('Simple Oscillator').solver, 0.25))).toBeLessThan(0.01);
+  });
+
+  it('White Noise: SOUND off is silence', () => {
+    expect(peakOf(render(load('White Noise').solver, 0.25))).toBeGreaterThan(0.1);
+    expect(peakOf(render(flipped('White Noise').solver, 0.25))).toBeLessThan(0.001);
+  });
+
+  it('Keyboard Synth: silent until a key is played, and DRONE keeps it sounding with none', () => {
+    expect(peakOf(render(load('Keyboard Synth').solver, 0.25))).toBeLessThan(0.001);
+    expect(peakOf(render(flipped('Keyboard Synth').solver, 0.25))).toBeGreaterThan(0.3);
   });
 
   it('Oscillator + Op-Amp: SOFT halves the volume', () => {

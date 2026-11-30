@@ -79,6 +79,33 @@ function tone(ohms: number, farads: number, feature: 'chip' | 'output' | 'capaci
   };
 }
 
+/**
+ * The oscillator with a port where power comes in and one where the sound
+ * goes out: the inside of a component before it is made one.
+ */
+function ported(): ExampleBuild & { power: Component; out: Component; inside: Component[] } {
+  const osc = oscillator(100e3, 22e-9);
+  const [supply, supplyGround, chipGround, chip, timing, tank, tankGround] = osc.components;
+  const power = place('port', 490, 120, { rotation: 90, label: 'POWER', parameters: { side: 2 } });
+  const out = place('port', 620, 210, { rotation: 180, label: 'OUT', parameters: { side: 1 } });
+  const sound = namedSwitch('SOUND', 720, 150, true);
+  const speaker = place('audio-output', 820, 210);
+  return {
+    power, out,
+    inside: [chip, chipGround, timing, tank, tankGround, power, out],
+    components: [supply, supplyGround, chipGround, chip, timing, tank, tankGround, power, out, sound, speaker],
+    connections: [
+      ...osc.connections.filter((c) => c.to.componentId !== chip.id || c.from.componentId !== supply.id),
+      connect(supply, POWER.PLUS, power, 0),
+      connect(power, 0, chip, CD40106.VDD),
+      connect(chip, CD40106.Y[0], out, 0),
+      connect(out, 0, sound, 0),
+      connect(sound, 1, speaker, 0),
+    ],
+    featured: power,
+  };
+}
+
 /** Under this a capacitor needs 1 MΩ, not 100 kΩ, to give a note that can be heard. */
 const SMALL_TIMING = 4e-9;
 const timingFor = (farads: number) => (farads < SMALL_TIMING ? 1e6 : 100e3);
@@ -236,6 +263,8 @@ function volume(ohms = 100e3): ExampleBuild {
 
 const PLAY = 'Press play';
 
+export { ported as portedOscillator };
+
 export const BASICS: PartExample[] = [
   {
     id: 'led-light', part: 'led', name: 'A light',
@@ -316,6 +345,13 @@ export const BASICS: PartExample[] = [
       + 'A resistor from output to input and a capacitor to ground are then enough to keep it swinging: an oscillator. '
       + `${PLAY}. SOUND switches what you hear on and off.`,
     build: () => tone(100e3, 22e-9, 'chip'),
+  },
+  {
+    id: 'port-legs', part: 'port', name: 'Ports',
+    description: 'A port marks where a wire crosses the edge of a component you make. Here POWER brings the supply in and OUT takes the sound out. '
+      + `On their own they only join wires. ${PLAY} and flip SOUND. Then hold Shift and drag a box round the chip, its parts and both ports, `
+      + 'and press Make a component: it becomes one part with a POWER leg and an OUT leg.',
+    build: () => ported(),
   },
   {
     id: 'audio-output-hear', part: 'audio-output', name: 'Hear it',

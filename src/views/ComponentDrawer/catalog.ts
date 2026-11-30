@@ -3,7 +3,7 @@
  * for a part with nothing to choose, one per stocked value for a part that
  * comes in values. Nothing here knows about any particular part.
  */
-import type { Component, ComponentDefinition, ComponentParameters } from '@/types/circuit';
+import type { Component, ComponentDefinition, ComponentParameters, ShelfVariant } from '@/types/circuit';
 import { similarParts } from '@/utils/circuitEdits';
 import { formatValue } from '@/utils/parameterParser';
 import { parseTypedValue, sameValue, valueParameters } from '@/utils/partValue';
@@ -25,15 +25,21 @@ export interface ShelfItem {
   common: boolean;
   /** Not in stock: made up from a value that was typed. */
   custom?: boolean;
+  /** For a part that comes in several kinds (`shelf.variants`): which kind. */
+  variant?: string;
 }
 
-const CATEGORIES: Array<{ key: ComponentDefinition['metadata']['category']; label: string }> = [
+const CATEGORIES: Array<{ key: ComponentDefinition['metadata']['category']; label: string; empty?: string }> = [
   // What every circuit needs comes first; it is one row
   { key: 'power', label: 'Power & sound' },
   { key: 'passive', label: 'Passive' },
   { key: 'ic', label: 'Chips' },
   { key: 'active', label: 'Semiconductors' },
   { key: 'control', label: 'Controls' },
+  // Components: those that come with the app, the player's own, and the ports they are made with
+  { key: 'builtin', label: 'Built-in components' },
+  { key: 'made', label: 'Your components', empty: 'None yet. Select two or more parts on the canvas and choose Make a component, or put ports in a circuit of your own.' },
+  { key: 'port', label: 'Component ports' },
 ];
 
 const categoryLabel = (key: string) => CATEGORIES.find((c) => c.key === key)?.label ?? key;
@@ -61,10 +67,25 @@ function valueItem(definition: ComponentDefinition, order: number, value: number
   };
 }
 
+function variantItem(definition: ComponentDefinition, order: number, variant: ShelfVariant): ShelfItem {
+  return {
+    key: `${definition.type}#${variant.key}`, definition, order, parameters: { ...variant.parameters },
+    title: variant.title, caption: variant.caption, common: true, variant: variant.key,
+  };
+}
+
+/** Which of its kinds a part is: the first whose parameters it has. */
+function variantOf(definition: ComponentDefinition, parameters: ComponentParameters): ShelfVariant | undefined {
+  const settings = { ...definition.defaultParameters, ...parameters };
+  return definition.shelf?.variants?.find((v) => Object.entries(v.parameters).every(([key, value]) => settings[key] === value));
+}
+
 export function buildCatalog(definitions: ComponentDefinition[]): ShelfItem[] {
   return definitions.flatMap((definition, order): ShelfItem[] => {
     const stock = stockOf(definition);
     if (stock) return stock.map((value) => valueItem(definition, order, value));
+    const variants = definition.shelf?.variants;
+    if (variants?.length) return variants.map((variant) => variantItem(definition, order, variant));
     return [{
       key: definition.type, definition, order, parameters: {},
       title: shelfName(definition), caption: definition.shelf?.caption, common: true,
@@ -74,10 +95,16 @@ export function buildCatalog(definitions: ComponentDefinition[]): ShelfItem[] {
 
 /** The item a key names, if the part still exists: the way back from a remembered key. */
 export function resolveItem(key: string, definitions: ComponentDefinition[]): ShelfItem | null {
-  const [type, valueText] = key.split('@');
+  const [named, valueText] = key.split('@');
+  const [type, kind] = named.split('#');
   const order = definitions.findIndex((d) => d.type === type);
   if (order < 0) return null;
   const definition = definitions[order];
+  const variants = definition.shelf?.variants;
+  if (kind !== undefined || variants?.length) {
+    const variant = variants?.find((v) => v.key === kind);
+    return variant && valueText === undefined ? variantItem(definition, order, variant) : null;
+  }
   if (valueText === undefined) return stockOf(definition) ? null : buildCatalog([definition]).map((i) => ({ ...i, order }))[0];
   const value = Number(valueText);
   if (!definition.value || !(value > 0)) return null;
@@ -95,34 +122,58 @@ export function typedValueItem(definition: ComponentDefinition, definitions: Com
 }
 
 /**
+ * The stocked value next to a part's, one step up (`1`) or down (`-1`), as
+ * the parameters that set it; null for a part that comes in no values, or
+ * already at the end of its stock. A value nobody stocks steps to the
+ * nearest stocked one that way.
+ */
+export function steppedValue(definition: ComponentDefinition, parameters: ComponentParameters, direction: 1 | -1): ComponentParameters | null {
+  const stock = stockOf(definition);
+  if (!stock) return null;
+  const spec = definition.value!;
+  const has = Number(parameters[spec.parameter] ?? definition.defaultParameters[spec.parameter]);
+  const sorted = [...stock].sort((a, b) => a - b);
+  const next = !Number.isFinite(has)
+    ? sorted[direction > 0 ? 0 : sorted.length - 1]
+    : direction > 0
+      ? sorted.find((value) => value > has && !sameValue(value, has))
+      : [...sorted].reverse().find((value) => value < has && !sameValue(value, has));
+  return next === undefined ? null : valueParameters(spec, next);
+}
+
+/**
  * What a part on the canvas can be swapped for at a click: the other common
- * values of its own kind, and the parts that are like it (`shelf.alike`). A
- * like part that comes in values is offered in the stock value nearest the
- * part's own (a 4.7 kΩ resistor: a 5 kΩ pot), when they are values of the
- * same kind.
+ * values of its own kind, and the parts that are like it: its other kinds,
+ * for a part that comes in several (`shelf.variants`: an input port, an
+ * output port...), then other parts that share a kind of thing with it
+ * (`shelf.alike`). A like part that comes in values is offered in the stock
+ * value nearest the part's own (a 4.7 kΩ resistor: a 5 kΩ pot), when they
+ * are values of the same kind.
  */
 export function replacementsFor(part: Component, definitions: ComponentDefinition[]): { values: ShelfItem[]; similar: ShelfItem[] } {
   const order = definitions.findIndex((d) => d.type === part.type);
   if (order < 0) return { values: [], similar: [] };
   const own = definitions[order];
+  const current = variantOf(own, part.parameters);
+  const kinds = (own.shelf?.variants ?? []).filter((v) => v !== current).map((v) => variantItem(own, order, v));
   const has = own.value ? Number(part.parameters[own.value.parameter]) : NaN;
 
   const stock = stockOf(own);
   const offered = stock && own.shelf?.common?.length ? own.shelf.common : stock ?? [];
   const values = offered.filter((value) => !sameValue(value, has)).map((value) => valueItem(own, order, value));
 
-  const similar = similarParts(own, definitions).map((other): ShelfItem => {
+  const similar = similarParts(own, definitions).flatMap((other): ShelfItem[] => {
     const at = definitions.indexOf(other);
     const theirs = stockOf(other);
-    if (!theirs) return buildCatalog([other]).map((item) => ({ ...item, order: at }))[0];
+    if (!theirs) return buildCatalog([other]).map((item) => ({ ...item, order: at }));
     const usual = Number(other.defaultParameters[other.value!.parameter]);
     const wanted = own.value?.kind === other.value!.kind && has > 0 ? has : usual;
     // Nearest as values go: by ratio, not by difference
     const nearest = theirs.reduce((best, value) =>
       (Math.abs(Math.log(value / wanted)) < Math.abs(Math.log(best / wanted)) ? value : best));
-    return valueItem(other, at, wanted > 0 ? nearest : theirs[0]);
+    return [valueItem(other, at, wanted > 0 ? nearest : theirs[0])];
   });
-  return { values, similar };
+  return { values, similar: [...kinds, ...similar] };
 }
 
 /** Every word an item can be found by, lower case. */
@@ -130,7 +181,8 @@ function wordsOf(item: ShelfItem): string[] {
   const { definition } = item;
   const text = [
     item.title, definition.type, definition.metadata.name, shelfName(definition),
-    definition.shelf?.caption ?? '',
+    item.caption ?? definition.shelf?.caption ?? '',
+    ...(definition.shelf?.variants?.find((v) => v.key === item.variant)?.keywords ?? []),
     // Not the description: it is a sentence or two about what the part does, and names other parts
     categoryLabel(definition.metadata.category), ...(definition.shelf?.keywords ?? []),
   ].join(' ').toLowerCase();
@@ -209,16 +261,26 @@ export interface ShelfSection {
   label: string;
   count: number;
   blocks: ShelfBlock[];
+  /** For a section that is shown with nothing in it: what would go there, and how. */
+  hint?: string;
 }
 
-/** Items arranged for showing: by category, parts in their registered order, a part's values together. */
-export function groupItems(items: ShelfItem[]): ShelfSection[] {
+/**
+ * Items arranged for showing: by category, parts in their registered order, a
+ * part's values together. With `empty`, a category that says what goes in it
+ * is shown even with nothing in it (the whole shelf, not a search).
+ */
+export function groupItems(items: ShelfItem[], options: { empty?: boolean } = {}): ShelfSection[] {
   const known = CATEGORIES.map((c) => c.key as string);
   const categories = [...known, ...new Set(items.map((i) => i.definition.metadata.category).filter((c) => !known.includes(c)))];
   const sections: ShelfSection[] = [];
   for (const category of categories) {
     const inCategory = items.filter((i) => i.definition.metadata.category === category);
-    if (inCategory.length === 0) continue;
+    if (inCategory.length === 0) {
+      const hint = CATEGORIES.find((c) => c.key === category)?.empty;
+      if (options.empty && hint) sections.push({ category, label: categoryLabel(category), count: 0, blocks: [], hint });
+      continue;
+    }
     const byPart = new Map<ComponentDefinition, ShelfItem[]>();
     for (const item of inCategory) byPart.set(item.definition, [...(byPart.get(item.definition) ?? []), item]);
     const blocks: ShelfBlock[] = [];

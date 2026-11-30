@@ -11,6 +11,7 @@ import { ReplaceGuard } from './views/ReplaceGuard';
 import { CircuitTitle } from './views/CircuitTitle';
 import { PlayNotice } from './views/PlayNotice';
 import { LoadIndicator } from './views/LoadIndicator';
+import { KeyboardPlayerProvider, PlayKeys } from './views/Keyboard/KeyboardPlayer';
 import { LoadWatch, type LoadStatus, type OverloadCause } from './audio/loadStatus';
 import { readAutosave, writeAutosave } from './storage/autosave';
 import { playbackWarnings } from './utils/circuitChecks';
@@ -29,9 +30,18 @@ import { ClassPanel } from './views/Classes/ClassPanel';
 import { ReplacePartProvider } from './views/ReplacePart/ReplacePartContext';
 import { PartExamplesProvider } from './views/PartExamples/PartExamplesContext';
 import { ExampleNote, PartCard } from './views/PartExamples/PartCard';
+import { EditingBar } from './views/Subcircuits/EditingBar';
+import { useLibraryVersion } from './subcircuits/library';
+import { outermost } from './subcircuits/expand';
+import { useLocationPath, followLink } from './routing/location';
+import { parseRoute, routePath } from './routing/routes';
+import { RouteSync } from './routing/RouteSync';
+import { FrontPage } from './views/FrontPage/FrontPage';
 
 export function AppContent() {
-  const { circuit, isDirty, selectedComponents, selectedConnections } = useCircuit();
+  const { circuit, selectedComponents, selectedConnections, project } = useCircuit();
+  // A component the player made changed: what is playing has to change with it
+  const library = useLibraryVersion();
   useUndoShortcuts();
   const [activeView, setActiveView] = useState<ActiveView>('schematic');
   // Behind the cover the canvas stays as it was last drawn
@@ -76,20 +86,22 @@ export function AppContent() {
   // Keep the canvas in this browser as it is edited, so a reload or a closed
   // tab loses nothing. Written a moment after the last change, and at once
   // when the page is being left.
-  const latest = useRef({ circuit, isDirty });
-  latest.current = { circuit, isDirty };
+  // What is kept is the circuit being worked on, not a component's inside (which is kept in the component)
+  const latest = useRef(project);
+  latest.current = project;
   useEffect(() => {
-    const timer = setTimeout(() => writeAutosave(circuit, isDirty), 400);
+    const timer = setTimeout(() => writeAutosave(project.circuit, project.dirty), 400);
     return () => clearTimeout(timer);
-  }, [circuit, isDirty]);
+  }, [project.circuit, project.dirty]);
   useEffect(() => {
-    const flush = () => writeAutosave(latest.current.circuit, latest.current.isDirty);
+    const flush = () => writeAutosave(latest.current.circuit, latest.current.dirty);
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
   }, []);
 
   // While playing, say so if the circuit cannot make a sound
-  const warnings = useMemo(() => (audioStarted ? playbackWarnings(circuit) : []), [audioStarted, circuit]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the library's version stands for what is inside the components
+  const warnings = useMemo(() => (audioStarted ? playbackWarnings(circuit) : []), [audioStarted, circuit, library]);
   const noticeKey = startError ?? [overload ?? '', ...warnings].join('|');
   // A reason for not starting is out of date once the circuit has been edited
   useEffect(() => setStartError(null), [circuit]);
@@ -117,7 +129,8 @@ export function AppContent() {
           return same ? prev : next;
         });
       }
-      if (report.overloaded) setOverloaded(new Set(report.overloaded));
+      // A part inside a component the player made is shown on the component
+      if (report.overloaded) setOverloaded(new Set(report.overloaded.flatMap((id) => [id, outermost(id)])));
       if (report.meter) for (const listener of meterListeners.current) listener(report.meter);
     });
     audioEngine.onLoad((report) => {
@@ -141,7 +154,7 @@ export function AppContent() {
       const { components, connections } = serializeCircuit(circuit);
       audioEngineRef.current.updateCircuit(components, connections);
     }
-  }, [circuit, audioStarted]);
+  }, [circuit, audioStarted, library]);
 
   useEffect(() => {
     if (audioEngineRef.current && audioStarted) {
@@ -268,13 +281,15 @@ export function AppContent() {
     <InstrumentsContext.Provider value={instruments}>
     <div className="app">
       <header className="app-header">
-        <h1>Circuit Bender</h1>
+        <h1><a href={routePath({ kind: 'home' })} onClick={followLink} title="The front page"
+          style={{ color: 'inherit', textDecoration: 'none' }}>Circuit Bender</a></h1>
         <div style={{ width: '1px', height: '18px', background: '#444' }} />
         <ClassesMenu />
         <ExamplesMenu />
         <SaveLoadControls />
         <CircuitTitle />
         <div className="audio-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+          <PlayKeys />
           {audioStarted && <LoadIndicator source={loadSource} />}
           {!audioStarted ? (
             <button className="play-btn" onClick={handleStartAudio} aria-label="Play" title="Play (Space)">&#9654;</button>
@@ -294,6 +309,7 @@ export function AppContent() {
         <ComponentDrawer />
         {/* The words of an example lie above the canvas, not on it: nothing of the circuit is hidden */}
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <EditingBar />
         <ExampleNote />
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', position: 'relative' }}>
           {noticeKey !== dismissedNotice && (
@@ -332,15 +348,19 @@ export function AppContent() {
 }
 
 function App() {
-  // Pick up where the last visit left off
+  // Pick up where the last visit left off; the address then says what to open
   const [restored] = useState(readAutosave);
+  const route = parseRoute(useLocationPath());
   return (
     <CircuitProvider initial={restored}>
       <ReplaceGuard>
         <ClassesProvider>
           <ReplacePartProvider>
             <PartExamplesProvider>
-              <AppContent />
+              <KeyboardPlayerProvider>
+                <RouteSync route={route} />
+                {route.kind === 'home' ? <FrontPage /> : <AppContent />}
+              </KeyboardPlayerProvider>
             </PartExamplesProvider>
           </ReplacePartProvider>
         </ClassesProvider>

@@ -1,3 +1,5 @@
+import type React from 'react';
+
 export function getWireColor(
   fromComponentType: string,
   fromPinType: string,
@@ -32,3 +34,9 @@ export function getWireType(
   }
   return 'signal';
 }
+
+/** A wire to a debug part is dashed, and faint while the part is off. */
+export const debugStroke = (debug: unknown): React.SVGProps<SVGPathElement> =>
+  debug === 'on' ? { strokeDasharray: '6 4', strokeLinecap: 'butt' }
+    : debug === 'off' ? { strokeDasharray: '6 4', strokeLinecap: 'butt', opacity: 0.3, 'data-debug-off': '' } as React.SVGProps<SVGPathElement>
+      : {};

@@ -19,6 +19,7 @@ import { ledDefinition } from '@/components/definitions/LED';
 import { switchDefinition } from '@/components/definitions/Switch';
 import { junctionDefinition } from '@/components/definitions/Junction';
 import { exampleCircuits } from '@/examples/circuits';
+import { vcoComponent, whiteNoiseComponent } from '@/examples/components';
 import { CLASSES } from '@/classes';
 import { PART_EXAMPLES, partExampleFor } from '@/examples/parts';
 import { ALL_PARTS } from '../allParts';
@@ -407,4 +408,19 @@ describe('routing the examples of the parts', () => {
       }
     });
   }
+});
+
+describe('routing the components that come with the examples', () => {
+  it.each([['White Noise', whiteNoiseComponent], ['VCO', vcoComponent]] as const)('%s inside: no part on another, every wire reaches its pins clear of parts and of other nets', (_name, make) => {
+    const sub = make();
+    const components = sub.components.map((part) => ({ ...part, state: { voltages: new Map(), currents: new Map() } }));
+    for (const viewMode of ['schematic', 'board'] as ViewMode[]) {
+      expect(partsOnParts(components, viewMode)).toEqual([]);
+      const { routes, through, overlaps, detached } = checkCircuit(components, sub.connections, viewMode);
+      expect(routes.size).toBe(sub.connections.length);
+      expect(detached).toEqual([]);
+      expect(through).toEqual([]);
+      expect(overlaps).toEqual([]);
+    }
+  });
 });

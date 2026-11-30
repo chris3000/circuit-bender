@@ -15,7 +15,8 @@ export function withParts() {
   });
 }
 
-export const definition = (type: string) => ALL_PARTS.find((d) => d.type === type)!;
+/** A part's definition: one of the app's own, or a component an example brought with it. */
+export const definition = (type: string) => ALL_PARTS.find((d) => d.type === type) ?? ComponentRegistry.getInstance().get(type)!;
 
 /** The example a part gets: of the given value, for a part that comes in values. */
 export function exampleOf(type: string, value?: number): ChosenExample {

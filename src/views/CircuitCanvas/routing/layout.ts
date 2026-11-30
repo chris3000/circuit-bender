@@ -109,6 +109,27 @@ export function labelPlacement(component: Component, viewMode: ViewMode, text: s
   }
 }
 
+/** How far the outline of a selected part stands off what it draws: clear of its pins' handles (14 px across). */
+export const OUTLINE_PAD = 9;
+
+/**
+ * The outline round a selected (or hovered) part, relative to its centre:
+ * everything the part shows, its value and its name (`name`, when one is
+ * shown) included, so the line never runs through any of its text.
+ */
+export function outlineBox(component: Component, viewMode: ViewMode, name: string | null): Box | null {
+  const bounds = symbolBounds(component, viewMode);
+  if (!bounds) return null;
+  const label = name ? labelPlacement(component, viewMode, name)?.box : undefined;
+  const all = label
+    ? {
+      left: Math.min(bounds.left, label.left), top: Math.min(bounds.top, label.top),
+      right: Math.max(bounds.right, label.right), bottom: Math.max(bounds.bottom, label.bottom),
+    }
+    : bounds;
+  return { left: all.left - OUTLINE_PAD, top: all.top - OUTLINE_PAD, right: all.right + OUTLINE_PAD, bottom: all.bottom + OUTLINE_PAD };
+}
+
 /** What the router has to keep wires out of for one part at the given position. */
 export function componentObstacles(component: Component, position: Position2D, viewMode: ViewMode): RouterObstacle[] {
   // A junction is only a dot on a wire

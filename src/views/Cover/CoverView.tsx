@@ -4,7 +4,7 @@ import { Toolbar } from '@/views/SchematicView/Toolbar';
 import type { ActiveView } from '@/views/viewModes';
 import { coverLayout, isCoverInput, PANEL, type CoverItem } from './coverLayout';
 import { PanelArt } from './PanelArt';
-import { Jack, Knob, Lamp, Pilot, PushButton, Speaker, Toggle, TouchPad, type LevelSource, type SetParameters } from './CoverControls';
+import { Jack, Keys, Knob, Lamp, Pilot, PushButton, Speaker, Toggle, TouchPad, type LevelSource, type SetParameters } from './CoverControls';
 import styles from './Cover.module.css';
 
 interface CoverViewProps {
@@ -81,6 +81,7 @@ export function CoverView({ activeView, onSelectView, lights, playing, levels }:
                 case 'toggle': return <Toggle key={item.id} {...shared} onChange={setParameters} />;
                 case 'button': return <PushButton key={item.id} {...shared} onChange={setParameters} />;
                 case 'pad': return <TouchPad key={item.id} {...shared} onChange={setParameters} />;
+                case 'keys': return <Keys key={item.id} {...shared} onChange={setParameters} />;
                 case 'lamp': return <Lamp key={item.id} {...shared} level={lights[item.component.id] ?? 0} />;
                 case 'pilot': return <Pilot key={item.id} {...shared} lit={playing} />;
                 case 'speaker': return <Speaker key={item.id} {...shared} levels={levels} />;

@@ -73,6 +73,13 @@
   gap: 4px;
 }
 
+.keys {
+  color: #999;
+  font-weight: normal;
+  letter-spacing: 0.5px;
+  text-transform: none;
+}
+
 .label {
   font-size: 9px;
   font-weight: bold;

@@ -1,12 +1,13 @@
-import { useMemo, type ReactNode } from 'react';
-import { Handle, Position } from 'reactflow';
+import { useCallback, useId, useState, type ReactNode } from 'react';
+import { Handle, Position, useUpdateNodeInternals } from 'reactflow';
 import { ComponentRegistry } from '@/components/registry/ComponentRegistry';
 import type { Component } from '@/types/circuit';
-import { labelPlacement, pinLayout, rotateDimensions, symbolBounds, type ViewMode } from '../routing/layout';
+import { outlineBox, OUTLINE_PAD, pinLayout, rotateDimensions, type ViewMode } from '../routing/layout';
 import type { Side } from '../routing/router';
 import { pinTooltip } from './pinTooltip';
-import { RotateButton, ROTATE_BUTTON_SIZE } from './RotateButton';
-import { NodeLabel } from './NodeLabel';
+import { RotateHandle, SETTLE_MS, type Spin } from './RotateHandle';
+import { NodeLabel, NAME_PLACEHOLDER } from './NodeLabel';
+import { DebugBadge } from './DebugBadge';
 import { OVERLOADED, useInstruments } from '@/views/Instruments';
 
 const HANDLE_POSITION: Record<Side, Position> = {
@@ -27,46 +28,76 @@ interface NodeFrameProps {
   children?: ReactNode;
 }
 
-/** What every part on the canvas has: its symbol, selection outline, rotate button, name and pins. */
+/** What every part on the canvas has: its symbol, selection outline, turn handle, name and pins. */
 export function NodeFrame({
   component, viewMode, selected, cursor = 'grab', onSymbolClick, underlay, overlay, children,
 }: NodeFrameProps) {
-  const definition = useMemo(() => ComponentRegistry.getInstance().get(component.type), [component.type]);
+  // Looked up each time: a component the player made is registered again whenever it changes
+  const definition = ComponentRegistry.getInstance().get(component.type);
   const overloaded = useInstruments().overloaded.has(component.id);
+  // Turned by its handle and not yet let go: the whole part is drawn turned
+  const [spin, setSpinning] = useState<Spin | null>(null);
+  // React Flow measures where the pins are; once the part has stopped turning, it measures again
+  const updateNodeInternals = useUpdateNodeInternals();
+  const stripes = `debug-stripes-${useId().replace(/[^\w-]/g, '')}`;
+  const setSpin = useCallback((next: Spin | null) => {
+    setSpinning(next);
+    if (!next) requestAnimationFrame(() => updateNodeInternals(component.id));
+  }, [component.id, updateNodeInternals]);
   if (!definition) return null;
   const symbol = definition[viewMode].symbol;
   const raw = definition[viewMode].dimensions;
   const rotation = component.rotation || 0;
   const { width, height } = rotateDimensions(raw.width, raw.height, rotation);
 
-  // The rotate button sits diagonally off a corner of the symbol: outside
-  // everything the symbol draws (pins, knob, value text), and at the bottom
-  // corner when the part's name is along the top
-  let rotateButton: ReactNode = null;
-  if (selected) {
-    const bounds = symbolBounds(component, viewMode) ?? { left: -width / 2, right: width / 2, top: -height / 2, bottom: height / 2 };
-    const nameOnTop = (labelPlacement(component, viewMode, component.label || '+ name')?.box.bottom ?? 1) <= bounds.top;
-    const GAP = 5;
-    rotateButton = (
-      <RotateButton componentId={component.id} rotation={rotation}
-        left={width / 2 + bounds.right + GAP}
-        top={nameOnTop ? height / 2 + bounds.bottom + GAP : height / 2 + bounds.top - GAP - ROTATE_BUTTON_SIZE} />
-    );
-  }
+  // The outline goes round everything the part shows, its value and name
+  // included (the "+ name" offer too, while selected), so it never crosses text
+  const shownName = component.label || (selected ? NAME_PLACEHOLDER : null);
+  const box = outlineBox(component, viewMode, shownName)
+    ?? { left: -width / 2 - OUTLINE_PAD, right: width / 2 + OUTLINE_PAD, top: -height / 2 - OUTLINE_PAD, bottom: height / 2 + OUTLINE_PAD };
+  const outline = {
+    x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top, rx: 6,
+  };
+
+  // A debug part (inside a component, only for trying it out) is drawn on stripes in a dashed box
+  const debug = component.debug;
+  const ink = viewMode === 'schematic' ? '34, 34, 34' : '255, 255, 255';
 
   return (
-    <div style={{ width, height, position: 'relative', cursor }}>
-      {rotateButton}
+    <div data-part-frame="" data-spinning={spin ? '' : undefined} data-debug={debug}
+      className={debug === 'off' ? 'part-debug-off' : undefined}
+      style={{
+        width, height, position: 'relative', cursor,
+        ...(spin && {
+          transform: `rotate(${spin.degrees}deg)`,
+          transition: spin.easing ? `transform ${SETTLE_MS}ms ease-out` : undefined,
+        }),
+      }}>
+      {selected && <RotateHandle componentId={component.id} corner={{ x: width / 2 + box.right, y: height / 2 + box.top }} onSpin={setSpin} />}
+      {debug && <DebugBadge componentId={component.id} state={debug} corner={{ x: width / 2 + box.left, y: height / 2 + box.top }} />}
       <svg
         width={width} height={height}
         viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}
         style={{ display: 'block', overflow: 'visible' }}
         onClick={onSymbolClick}
       >
-        {selected && (
-          <rect x={-width / 2 - 3} y={-height / 2 - 3} width={width + 6} height={height + 6}
-            fill="none" stroke="#FF2D55" strokeWidth="1.5" strokeDasharray="4 2" rx="4" />
+        {debug && (
+          <>
+            <defs>
+              <pattern id={stripes} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="6" stroke={`rgba(${ink}, 0.13)`} strokeWidth="2.5" />
+              </pattern>
+            </defs>
+            <rect {...outline} data-testid="debug-outline" fill={`url(#${stripes})`}
+              stroke={`rgba(${ink}, 0.6)`} strokeWidth="1.2" strokeDasharray="2 3" pointerEvents="none" />
+          </>
         )}
+        {selected
+          ? <rect {...outline} data-testid="selection-outline" fill="rgba(255, 45, 85, 0.06)"
+            stroke="#FF2D55" strokeWidth="1.5" strokeDasharray="4 3" pointerEvents="none" />
+          // Shown by CSS while the pointer is over the part: what a click would pick up
+          : <rect {...outline} className="part-hover-outline" fill="none"
+            stroke={viewMode === 'schematic' ? 'rgba(0, 0, 0, 0.22)' : 'rgba(255, 255, 255, 0.45)'} strokeWidth="1" pointerEvents="none" />}
         {underlay}
         <g transform={rotation ? `rotate(${rotation})` : undefined}
           className={rotation === 90 || rotation === 180 ? 'symbol-upright-text' : undefined}>

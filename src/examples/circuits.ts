@@ -3,6 +3,8 @@ import { createComponentFromDefinition } from '@/utils/componentFactory';
 import { generateConnectionId, generateNetId } from '@/utils/ids';
 import type { Component, Connection } from '@/types/circuit';
 import { formatValue } from '@/utils/parameterParser';
+import { adoptSubcircuits, subcircuitType } from '@/subcircuits/library';
+import { VCO_ID, vcoComponent, WHITE_NOISE_ID, whiteNoiseComponent } from './components';
 
 export interface ExampleCircuit {
   name: string;
@@ -42,7 +44,7 @@ export function namedSwitch(name: string, x: number, y: number, closed: boolean)
 /** A part of the given kind at (x, y), turned and named if asked. */
 export function place(type: string, x: number, y: number, options: { rotation?: number; label?: string; parameters?: Component['parameters'] } = {}): Component {
   const part = createComponentFromDefinition(getDefinition(type), { x, y }, options.parameters);
-  if (options.rotation) part.rotation = options.rotation;
+  if (options.rotation !== undefined) part.rotation = options.rotation;
   if (options.label) part.label = options.label;
   return part;
 }
@@ -62,6 +64,39 @@ const CD4093 = { A1: 0, B1: 1, Y1: 8, VDD: 12, VSS: 13 };
 const CD4040 = { CLK: 0, RST: 1, Q1: 2, Q2: 3, Q3: 4, Q4: 5, VDD: 14, VSS: 15 };
 const CD4017 = { CLK: 0, INH: 1, RST: 2, Q0: 3, Q4: 7, VDD: 14, VSS: 15 };
 const LM386 = { IN_MINUS: 0, IN_PLUS: 1, GND: 2, OUT: 3, VS: 4 };
+
+/** Input trim on the white noise example's jack: the hiss is about 1.5 V from peak to peak, a sixth of the supply. */
+const WHITE_NOISE_TRIM = 3;
+
+/**
+ * A keyboard playing the VCO component (which comes with it, and goes among
+ * the player's own components): CV to CV, GATE to GATE, and the square wave
+ * out. With `drone`, a switch of that name from the supply to GATE keeps the
+ * oscillator going with no key held, closed or not as `drone` says.
+ */
+export function keyboardSynth(drone?: boolean) {
+  adoptSubcircuits([vcoComponent()]);
+  const power = place('power', 160, 100);
+  const powerGround = ground(160, 220);
+  const keys = place('keyboard', 220, 380, { label: 'KEYBOARD' });
+  const vco = place(subcircuitType(VCO_ID), 520, 380);
+  const leg = (label: string) => vco.pins.findIndex((pin) => pin.label === label);
+  const output = place('audio-output', 700, 380);
+  const components = [power, powerGround, keys, vco, output];
+  const connections = [
+    connect(power, 1, powerGround, 0),
+    connect(power, 0, vco, leg('POWER')),
+    connect(keys, 0, vco, leg('CV')),
+    connect(keys, 1, vco, leg('GATE')),
+    connect(vco, leg('OUT'), output, 0),
+  ];
+  if (drone !== undefined) {
+    const hold = namedSwitch('DRONE', 400, 220, drone);
+    components.push(hold);
+    connections.push(connect(power, 0, hold, 0), connect(hold, 1, vco, leg('GATE')));
+  }
+  return { components, connections, keys, vco, output };
+}
 
 /** Input trim on the WSG's jack: its output is line level, a tenth of what a bare CMOS gate puts out. */
 const WSG_INPUT_TRIM = 8;
@@ -843,6 +878,37 @@ export const exampleCircuits: ExampleCircuit[] = [
         connect(c6, 1, output, 0),
       ];
 
+      return { components, connections };
+    },
+  },
+  {
+    name: 'White Noise',
+    description: 'A component of its own: Ray Wilson\'s white noise generator. Double-click it to look inside. SOUND switches the hiss on and off',
+    build: () => {
+      // The component comes with the example: opening it puts White Noise among the player's own components
+      adoptSubcircuits([whiteNoiseComponent()]);
+      const power = place('power', 200, 120);
+      const powerGround = ground(200, 240);
+      const noise = place(subcircuitType(WHITE_NOISE_ID), 400, 260);
+      const leg = (label: string) => noise.pins.findIndex((pin) => pin.label === label);
+      const sound = namedSwitch('SOUND', 580, 200, true);
+      const output = place('audio-output', 700, 260, { parameters: { gain: WHITE_NOISE_TRIM } });
+      return {
+        components: [power, powerGround, noise, sound, output],
+        connections: [
+          connect(power, 1, powerGround, 0),
+          connect(power, 0, noise, leg('POWER')),
+          connect(noise, leg('OUT'), sound, 0),
+          connect(sound, 1, output, 0),
+        ],
+      };
+    },
+  },
+  {
+    name: 'Keyboard Synth',
+    description: 'A keyboard playing the VCO, a component that goes up an octave for each volt. Play the keys, or turn on KEYS above to play from the computer. DRONE keeps it sounding',
+    build: () => {
+      const { components, connections } = keyboardSynth(false);
       return { components, connections };
     },
   },

@@ -1,12 +1,17 @@
 import type { Circuit } from '@/models/Circuit';
 import type { SerializedComponent, SerializedConnection } from '@/simulation/solver/MNASolver';
+import { expandCircuit } from '@/subcircuits/expand';
+import { withoutDisabledParts } from '@/subcircuits/debug';
 
 /**
  * A circuit as the simulation takes it: the parts, their pins and
  * parameters, and what is wired to what. Where things are on the canvas,
- * what they are called and what color the wires are stay behind.
+ * what they are called and what color the wires are stay behind. Components
+ * the player made are opened up into their parts (`expandCircuit`), and a
+ * debug part that is switched off is left out.
  */
-export function serializeCircuit(circuit: Circuit): { components: SerializedComponent[]; connections: SerializedConnection[] } {
+export function serializeCircuit(shown: Circuit): { components: SerializedComponent[]; connections: SerializedConnection[] } {
+  const circuit = expandCircuit(withoutDisabledParts(shown));
   const components = circuit.getComponents().map((comp) => ({
     id: comp.id,
     type: comp.type,

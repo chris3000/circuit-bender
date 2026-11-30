@@ -1,6 +1,7 @@
 import LZString from 'lz-string';
 import { Circuit } from '@/models/Circuit';
 import type { ComponentId, Component, SerializedCircuit } from '@/types/circuit';
+import { adoptSubcircuits, isSubcircuit, subcircuitType, usedSubcircuits, type Subcircuit } from '@/subcircuits/library';
 
 interface CompressedCircuit {
   version: string;
@@ -79,9 +80,10 @@ export function deserializeCircuit(compressed: string): Circuit {
 
 const FILE_FORMAT = 'circuit-bender';
 
-/** The contents of a circuit file. */
+/** The contents of a circuit file: the circuit, and the components of the player's own that it uses, so it opens anywhere. */
 export function exportCircuitFile(circuit: Circuit): string {
-  return JSON.stringify({ format: FILE_FORMAT, ...toStored(circuit) }, null, 2);
+  const subcircuits = usedSubcircuits(circuit.getComponents());
+  return JSON.stringify({ format: FILE_FORMAT, ...toStored(circuit), ...(subcircuits.length ? { subcircuits } : {}) }, null, 2);
 }
 
 /** A file name for a circuit: "MFOS Weird Sound Generator" → "mfos-weird-sound-generator.circuit.json". */
@@ -100,7 +102,7 @@ const isPoint = (p: unknown): boolean =>
  * simulate; a file using any other is refused rather than half loaded.
  */
 export function importCircuitFile(text: string, knownTypes: ReadonlySet<string>): Circuit {
-  let data: Partial<CompressedCircuit> & { format?: string };
+  let data: Partial<CompressedCircuit> & { format?: string; subcircuits?: unknown };
   try {
     data = JSON.parse(text);
   } catch {
@@ -118,6 +120,16 @@ export function importCircuitFile(text: string, knownTypes: ReadonlySet<string>)
     throw new Error('This circuit file is damaged.');
   }
 
+  // The components of the player's own that came with it
+  const brought: Subcircuit[] = [];
+  if (data.subcircuits !== undefined) {
+    if (!Array.isArray(data.subcircuits) || !data.subcircuits.every(isSubcircuit)) {
+      throw new Error('This circuit file is damaged (a component in it is incomplete).');
+    }
+    brought.push(...data.subcircuits);
+  }
+  const known = new Set([...knownTypes, ...brought.map((sub) => subcircuitType(sub.id))]);
+
   const pins = new Set<string>();
   for (const entry of circuit.components) {
     const comp = Array.isArray(entry) ? entry[1] : null;
@@ -126,7 +138,7 @@ export function importCircuitFile(text: string, knownTypes: ReadonlySet<string>)
       || typeof comp.parameters !== 'object' || comp.parameters === null) {
       throw new Error('This circuit file is damaged (a part is incomplete).');
     }
-    if (!knownTypes.has(comp.type)) {
+    if (!known.has(comp.type)) {
       throw new Error(`This circuit uses a part this version does not have: "${comp.type}".`);
     }
     for (const pin of comp.pins) {
@@ -143,6 +155,7 @@ export function importCircuitFile(text: string, knownTypes: ReadonlySet<string>)
     }
   }
 
+  adoptSubcircuits(brought);
   const now = new Date().toISOString();
   return fromStored({
     version: '1.0',

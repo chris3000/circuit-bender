@@ -4,7 +4,7 @@
  * and the two parts that decide where a wire goes, the junction and the
  * changeover switch.
  */
-import { capacitor, connect, ground, namedSwitch, place, resistor } from '@/examples/circuits';
+import { capacitor, connect, ground, keyboardSynth, namedSwitch, place, resistor } from '@/examples/circuits';
 import { LED, LM386, POWER } from '@/classes/kit';
 import type { ExampleBuild, PartExample } from './types';
 
@@ -195,5 +195,15 @@ export const SUPPLY_AND_SOUND: PartExample[] = [
       + 'Here COM comes from the supply, and each of the other legs has an LED. '
       + `${PLAY}: LED A is lit. Click SELECT and the current goes the other way: A goes dark and B lights.`,
     build: chosen,
+  },
+  {
+    id: 'keyboard-vco', part: 'keyboard', name: 'Play it',
+    description: 'A keyboard plays a circuit with two voltages. CV is the note: it goes up a volt an octave, from 0 volts at the bottom C. '
+      + 'GATE is high while a key is held. Here they play the VCO, an oscillator that goes up an octave for each volt. '
+      + `${PLAY}, then press the keys, or slide along them. Turn on KEYS at the top to play from the computer's keys.`,
+    build: () => {
+      const { components, connections, keys } = keyboardSynth();
+      return { components, connections, featured: keys };
+    },
   },
 ];

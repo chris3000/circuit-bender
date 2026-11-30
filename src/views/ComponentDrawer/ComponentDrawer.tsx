@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ComponentRegistry } from '@/components/registry/ComponentRegistry';
+import { useOpenComponents } from '@/context/CircuitContext';
+import { fitsInside, getSubcircuit, subcircuitIdOf, useLibraryVersion } from '@/subcircuits/library';
 import {
   buildCatalog, groupItems, resolveItem, searchCatalog, shelfName,
   type ShelfBlock, type ShelfItem, type ShelfSection,
@@ -29,9 +31,18 @@ const isTextField = (el: EventTarget | null) =>
  */
 export function ComponentDrawer() {
   const registry = ComponentRegistry.getInstance();
-  const definitions = useMemo(() => registry.listAll(), [registry]);
+  // The components the player made come and go, and none may go inside itself while its inside is open
+  const library = useLibraryVersion();
+  const editing = useOpenComponents();
+  const definitions = useMemo(() => registry.listAll().filter((d) => {
+    const made = subcircuitIdOf(d.type);
+    // Only those in the library (not a stand-in for one this browser lacks), and on the shelf
+    const sub = made ? getSubcircuit(made) : undefined;
+    return !made || (sub !== undefined && !sub.removed && fitsInside(d.type, editing));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the library's version stands for the components in it
+  }), [registry, library, editing]);
   const catalog = useMemo(() => buildCatalog(definitions), [definitions]);
-  const sections = useMemo(() => groupItems(catalog), [catalog]);
+  const sections = useMemo(() => groupItems(catalog, { empty: true }), [catalog]);
 
   const [prefs, setPrefs] = useShelfPrefs();
   const [query, setQuery] = useState('');
@@ -152,7 +163,12 @@ export function ComponentDrawer() {
             </button>
           )}
         </h3>
-        {open && <div className={styles.body}>{s.blocks.map((b) => block(b, searching))}</div>}
+        {open && (
+          <div className={styles.body}>
+            {s.hint && s.blocks.length === 0 && <p className={styles.hint}>{s.hint}</p>}
+            {s.blocks.map((b) => block(b, searching))}
+          </div>
+        )}
       </section>
     );
   };

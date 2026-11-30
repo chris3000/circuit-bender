@@ -5,6 +5,8 @@ import { PotentiometerNode } from './PotentiometerNode';
 import { SwitchNode } from './SwitchNode';
 import { JunctionNode } from './JunctionNode';
 import { ControlNode } from './ControlNode';
+import { KeyboardNode } from './KeyboardNode';
+import { SubcircuitNode, SUBCIRCUIT_NODE } from './SubcircuitNode';
 
 export const nodeTypes: NodeTypes = {
   resistor: CircuitNode,
@@ -30,6 +32,7 @@ export const nodeTypes: NodeTypes = {
   pushbutton: ControlNode,
   'body-contact': ControlNode,
   'audio-input': ControlNode,
+  keyboard: KeyboardNode,
   cd4049: CircuitNode,
   cd4013: CircuitNode,
   lm324: CircuitNode,
@@ -41,4 +44,6 @@ export const nodeTypes: NodeTypes = {
   '1n4004': CircuitNode,
   '2n5457': CircuitNode,
   '2n3906': CircuitNode,
+  port: CircuitNode,
+  [SUBCIRCUIT_NODE]: SubcircuitNode,
 };

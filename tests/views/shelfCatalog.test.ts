@@ -3,7 +3,7 @@
  * parts and for a part that says nothing about its place on the shelf.
  */
 import { describe, it, expect } from 'vitest';
-import { buildCatalog, groupItems, replacementsFor, resolveItem, searchCatalog, typedValueItem, type ShelfItem } from '@/views/ComponentDrawer/catalog';
+import { buildCatalog, groupItems, replacementsFor, resolveItem, searchCatalog, steppedValue, typedValueItem, type ShelfItem } from '@/views/ComponentDrawer/catalog';
 import { readPartDrag, writePartDrag } from '@/views/ComponentDrawer/dragData';
 import { createComponentFromDefinition } from '@/utils/componentFactory';
 import type { ComponentDefinition } from '@/types/circuit';
@@ -22,8 +22,9 @@ describe('the catalog', () => {
   it('has one item for a part with nothing to choose and one per stocked value for the rest', () => {
     expect(keys(catalog).filter((k) => !k.includes('@')).sort()).toEqual(
       ['1n4004', '1n914', '2n3904', '2n3906', '2n5457', 'audio-input', 'audio-output', 'body-contact', 'cd40106', 'cd4013',
-        'cd4017', 'cd4040', 'cd4049', 'cd4093', 'ground', 'junction', 'ldr', 'led', 'lm13700', 'lm324', 'lm386', 'lm741',
-        'ne555', 'optocoupler', 'piezo', 'power', 'pushbutton', 'spdt', 'speaker', 'switch', 'tl072']);
+        'cd4017', 'cd4040', 'cd4049', 'cd4093', 'ground', 'junction', 'keyboard', 'ldr', 'led', 'lm13700', 'lm324', 'lm386', 'lm741',
+        'ne555', 'optocoupler', 'piezo', 'port#input', 'port#output', 'port#power', 'power', 'pushbutton', 'spdt', 'speaker', 'switch',
+        'tl072']);
     expect(catalog.filter((i) => i.definition === resistorDefinition)).toHaveLength(73);
     expect(catalog.filter((i) => i.definition === capacitorDefinition)).toHaveLength(49);
     expect(catalog.filter((i) => i.definition === potentiometerDefinition)).toHaveLength(8);
@@ -73,7 +74,7 @@ describe('the shelf layout', () => {
   const sections = groupItems(catalog);
 
   it('starts with what every circuit needs', () => {
-    expect(sections.map((s) => s.category)).toEqual(['power', 'passive', 'ic', 'active', 'control']);
+    expect(sections.map((s) => s.category)).toEqual(['power', 'passive', 'ic', 'active', 'control', 'port']);
     expect(keys(sections[0].blocks[0].items)).toEqual(['power', 'ground', 'audio-output', 'speaker', 'audio-input', 'piezo']);
   });
 
@@ -287,5 +288,21 @@ describe('what a part on the canvas can be swapped for', () => {
     expect(typed('banana')).toBeNull();
     expect(typed('')).toBeNull();
     expect(typedValueItem(cd40106Definition, ALL_PARTS, '4k7')).toBeNull();
+  });
+});
+
+describe('stepping a value', () => {
+  const resistorDef = () => ALL_PARTS.find((d) => d.type === 'resistor')!;
+  it('goes to the next stocked value up or down, from a value nobody stocks too', () => {
+    expect(steppedValue(resistorDef(), { resistance: 470 }, 1)).toEqual({ resistance: 560, value: '560Ω' });
+    expect(steppedValue(resistorDef(), { resistance: 470 }, -1)).toEqual({ resistance: 390, value: '390Ω' });
+    expect(steppedValue(resistorDef(), { resistance: 500 }, 1)?.resistance).toBe(560);
+    expect(steppedValue(resistorDef(), { resistance: 500 }, -1)?.resistance).toBe(470);
+  });
+
+  it('stops at the ends of the stock, and has nothing for a part without values', () => {
+    expect(steppedValue(resistorDef(), { resistance: 10e6 }, 1)).toBeNull();
+    expect(steppedValue(resistorDef(), { resistance: 10 }, -1)).toBeNull();
+    expect(steppedValue(ALL_PARTS.find((d) => d.type === 'cd40106')!, {}, 1)).toBeNull();
   });
 });
